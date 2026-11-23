@@ -1,0 +1,17 @@
+{
+  "frameworks" : [
+    "Foundation",
+    "UIKit",
+    "AVFoundation",
+    "CydiaSubstrate"
+  ],
+  "name" : "IGPrivateSpace",
+  "productName" : "DylixTweak",
+  "sources" : [
+    "Tweak.xm",
+    "IGPSMenu.m",
+    "IGPSAlbum.m",
+    "IGPSAlbumPager.m",
+    "IGPSRemoteAlbum.m"
+  ]
+}

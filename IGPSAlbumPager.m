@@ -1,0 +1,613 @@
+//
+//  IGPSAlbumPager.m
+//  相簿分頁檢視 + 幻燈片 + 影片播放（AVFoundation）
+//
+
+#import "IGPSAlbumPager.h"
+
+#import <AVFoundation/AVFoundation.h>
+
+static NSArray<NSString *> *IGPSPagerVideoExtensions(void) {
+    static NSArray<NSString *> *list = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        list = @[@"mp4", @"mov", @"m4v", @"avi", @"mkv", @"webm", @"ts"];
+    });
+    return list;
+}
+
+static BOOL IGPSPagerIsVideoPath(NSString *path) {
+    return [IGPSPagerVideoExtensions() containsObject:path.pathExtension.lowercaseString];
+}
+
+UIImage *IGPSVideoThumbnailAtPath(NSString *path) {
+    if (path.length == 0) {
+        return nil;
+    }
+    @autoreleasepool {
+        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:nil];
+        AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
+        generator.appliesPreferredTrackTransform = YES;
+        generator.maximumSize = CGSizeMake(400.0, 400.0);
+        generator.requestedTimeToleranceBefore = kCMTimePositiveInfinity;
+        generator.requestedTimeToleranceAfter = kCMTimePositiveInfinity;
+
+        NSError *error = nil;
+        CGImageRef image = [generator copyCGImageAtTime:CMTimeMakeWithSeconds(1.0, 600)
+                                             actualTime:NULL
+                                                  error:&error];
+        if (!image) {
+            image = [generator copyCGImageAtTime:kCMTimeZero actualTime:NULL error:&error];
+        }
+        if (!image) {
+            return nil;
+        }
+        UIImage *result = [UIImage imageWithCGImage:image];
+        CGImageRelease(image);
+        return result;
+    }
+}
+
+#pragma mark - 分頁檢視
+
+@interface IGPSAlbumPagerViewController () <UIScrollViewDelegate, UIGestureRecognizerDelegate>
+
+@property (nonatomic, copy) NSArray<NSString *> *paths;
+@property (nonatomic, copy) NSArray<NSString *> *originalPaths;
+@property (nonatomic, assign) NSInteger currentIndex;
+@property (nonatomic, strong) UIScrollView *scrollView;
+@property (nonatomic, strong) UILabel *indexLabel;
+@property (nonatomic, strong) UIButton *slideshowButton;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, UIView *> *pageCache;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, AVPlayer *> *playerCache;
+@property (nonatomic, strong) NSTimer *slideshowTimer;
+@property (nonatomic, assign) BOOL slideshowActive;
+@property (nonatomic, assign) NSInteger pendingWrapTarget;
+@property (nonatomic, strong) UIButton *intervalButton;
+@property (nonatomic, strong) UIButton *orderButton;
+@property (nonatomic, assign) NSTimeInterval slideshowInterval;
+@property (nonatomic, assign) BOOL randomOrder;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *playedIndexes;
+
+@end
+
+@implementation IGPSAlbumPagerViewController
+
+- (instancetype)initWithPaths:(NSArray<NSString *> *)paths startIndex:(NSInteger)index {
+    self = [super initWithNibName:nil bundle:nil];
+    if (self) {
+        _paths = [paths copy] ?: @[];
+        NSInteger maxIndex = (NSInteger)_paths.count - 1;
+        if (maxIndex < 0) {
+            maxIndex = 0;
+        }
+        _currentIndex = MIN(MAX(index, 0), maxIndex);
+        _pageCache = [NSMutableDictionary dictionary];
+        _playerCache = [NSMutableDictionary dictionary];
+        _originalPaths = _paths;
+        _slideshowInterval = 3.0;
+        _pendingWrapTarget = -1;
+    }
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor blackColor];
+
+    UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:CGRectZero];
+    scroll.pagingEnabled = YES;
+    scroll.showsHorizontalScrollIndicator = NO;
+    scroll.backgroundColor = [UIColor blackColor];
+    scroll.delegate = self;
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:scroll];
+    self.scrollView = scroll;
+
+    UILabel *indexLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    indexLabel.textColor = [UIColor whiteColor];
+    indexLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 weight:UIFontWeightMedium];
+    indexLabel.textAlignment = NSTextAlignmentCenter;
+    indexLabel.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
+    indexLabel.layer.cornerRadius = 11.0;
+    indexLabel.clipsToBounds = YES;
+    indexLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:indexLabel];
+    self.indexLabel = indexLabel;
+
+    UIButton *slideshow = [UIButton buttonWithType:UIButtonTypeSystem];
+    [slideshow setTitle:@"幻燈片" forState:UIControlStateNormal];
+    [slideshow setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    slideshow.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
+    slideshow.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
+    slideshow.layer.cornerRadius = 16.0;
+    [slideshow addTarget:self action:@selector(slideshowTapped) forControlEvents:UIControlEventTouchUpInside];
+    slideshow.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:slideshow];
+    self.slideshowButton = slideshow;
+
+    UIButton *intervalButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [intervalButton setTitle:[NSString stringWithFormat:@"%.1f秒", self.slideshowInterval]
+                   forState:UIControlStateNormal];
+    [intervalButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    intervalButton.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 weight:UIFontWeightMedium];
+    intervalButton.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
+    intervalButton.layer.cornerRadius = 16.0;
+    [intervalButton addTarget:self action:@selector(intervalTapped) forControlEvents:UIControlEventTouchUpInside];
+    intervalButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:intervalButton];
+    self.intervalButton = intervalButton;
+
+    UIButton *orderButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [orderButton setTitle:@"順序" forState:UIControlStateNormal];
+    [orderButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    orderButton.titleLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
+    orderButton.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
+    orderButton.layer.cornerRadius = 16.0;
+    [orderButton addTarget:self action:@selector(orderTapped) forControlEvents:UIControlEventTouchUpInside];
+    orderButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:orderButton];
+    self.orderButton = orderButton;
+
+    // 兩側點擊切換：掛在容器上（掛 scrollView 會被「停止慣性」吞掉第一下）
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
+    tap.numberOfTapsRequired = 1;
+    tap.cancelsTouchesInView = NO;
+    tap.delaysTouchesBegan = NO;
+    tap.delaysTouchesEnded = NO;
+    tap.delegate = self;
+    [self.view addGestureRecognizer:tap];
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"關閉" forState:UIControlStateNormal];
+    [close setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    close.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
+    [close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+    close.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:close];
+
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+
+        [close.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0],
+        [close.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8.0],
+
+        [indexLabel.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0],
+        [indexLabel.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-24.0],
+        [indexLabel.widthAnchor constraintEqualToConstant:76.0],
+        [indexLabel.heightAnchor constraintEqualToConstant:22.0],
+
+        [orderButton.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16.0],
+        [orderButton.centerYAnchor constraintEqualToAnchor:indexLabel.centerYAnchor],
+        [orderButton.widthAnchor constraintEqualToConstant:56.0],
+        [orderButton.heightAnchor constraintEqualToConstant:32.0],
+
+        [intervalButton.trailingAnchor constraintEqualToAnchor:orderButton.leadingAnchor constant:-8.0],
+        [intervalButton.centerYAnchor constraintEqualToAnchor:indexLabel.centerYAnchor],
+        [intervalButton.widthAnchor constraintEqualToConstant:64.0],
+        [intervalButton.heightAnchor constraintEqualToConstant:32.0],
+
+        [slideshow.trailingAnchor constraintEqualToAnchor:intervalButton.leadingAnchor constant:-8.0],
+        [slideshow.centerYAnchor constraintEqualToAnchor:indexLabel.centerYAnchor],
+        [slideshow.widthAnchor constraintEqualToConstant:64.0],
+        [slideshow.heightAnchor constraintEqualToConstant:32.0],
+    ]];
+
+    [self updateIndexLabel];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+
+    CGSize size = self.view.bounds.size;
+    if (size.width <= 0.0 || size.height <= 0.0) {
+        return;
+    }
+    self.scrollView.contentSize = CGSizeMake(size.width * (CGFloat)self.paths.count, size.height);
+
+    for (NSNumber *key in self.pageCache) {
+        UIView *page = self.pageCache[key];
+        NSInteger index = key.integerValue;
+        page.frame = CGRectMake(size.width * (CGFloat)index, 0.0, size.width, size.height);
+        for (CALayer *layer in page.layer.sublayers) {
+            if ([layer isKindOfClass:[AVPlayerLayer class]]) {
+                layer.frame = page.bounds;
+            }
+        }
+    }
+
+    CGPoint offset = CGPointMake(size.width * (CGFloat)self.currentIndex, 0.0);
+    if (!CGPointEqualToPoint(self.scrollView.contentOffset, offset)) {
+        [self.scrollView setContentOffset:offset animated:NO];
+    }
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self ensurePageAt:self.currentIndex];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self stopSlideshow];
+    for (AVPlayer *player in self.playerCache.allValues) {
+        [player pause];
+    }
+}
+
+- (void)dealloc {
+    [_slideshowTimer invalidate];
+    _slideshowTimer = nil;
+}
+
+#pragma mark 分頁
+
+- (void)ensurePageAt:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)self.paths.count) {
+        return;
+    }
+    NSNumber *key = @(index);
+    if (self.pageCache[key]) {
+        if (IGPSPagerIsVideoPath(self.paths[(NSUInteger)index])) {
+            [self.playerCache[key] play];
+        }
+        return;
+    }
+
+    CGSize size = self.view.bounds.size;
+    NSString *path = self.paths[(NSUInteger)index];
+    UIView *page = [[UIView alloc] initWithFrame:CGRectMake(size.width * (CGFloat)index, 0.0, size.width, size.height)];
+    page.backgroundColor = [UIColor blackColor];
+
+    if (IGPSPagerIsVideoPath(path)) {
+        AVPlayer *player = [AVPlayer playerWithURL:[NSURL fileURLWithPath:path]];
+        AVPlayerLayer *layer = [AVPlayerLayer playerLayerWithPlayer:player];
+        layer.videoGravity = AVLayerVideoGravityResizeAspect;
+        layer.frame = page.bounds;
+        [page.layer addSublayer:layer];
+        self.playerCache[key] = player;
+        [player play];
+    } else {
+        UIImageView *imageView = [[UIImageView alloc] initWithFrame:page.bounds];
+        imageView.contentMode = UIViewContentModeScaleAspectFit;
+        imageView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [page addSubview:imageView];
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+            UIImage *image = [UIImage imageWithContentsOfFile:path];
+            if (!image) {
+                return;
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                imageView.image = image;
+            });
+        });
+    }
+
+    [self.scrollView addSubview:page];
+    self.pageCache[key] = page;
+}
+
+- (void)updateIndexLabel {
+    if (self.paths.count == 0) {
+        self.indexLabel.text = @"0 / 0";
+        return;
+    }
+    self.indexLabel.text = [NSString stringWithFormat:@"%ld / %lu",
+                            (long)(self.currentIndex + 1),
+                            (unsigned long)self.paths.count];
+}
+
+- (void)scrollViewWillEndDragging:(UIScrollView *)scrollView
+                     withVelocity:(CGPoint)velocity
+              targetContentOffset:(inout CGPoint *)targetContentOffset {
+    // 已取消循環：邊界滑動維持原本停住的行為
+    (void)scrollView;
+    (void)velocity;
+    (void)targetContentOffset;
+}
+
+- (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {
+    if (!decelerate) {
+        [self applyPendingWrapIfNeeded];
+    }
+}
+
+- (void)applyPendingWrapIfNeeded {
+    if (self.pendingWrapTarget < 0) {
+        return;
+    }
+    NSInteger target = self.pendingWrapTarget;
+    self.pendingWrapTarget = -1;
+    [self goToIndex:target animated:NO];
+    CGFloat width = self.view.bounds.size.width;
+    [self.scrollView setContentOffset:CGPointMake(width * (CGFloat)target, 0.0) animated:NO];
+}
+
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {
+    if (self.pendingWrapTarget >= 0) {
+        [self applyPendingWrapIfNeeded];
+        return;
+    }
+    [self commitScrollPosition];
+}
+
+- (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)scrollView {
+    [self commitScrollPosition];
+}
+
+- (void)commitScrollPosition {
+    CGFloat width = self.view.bounds.size.width;
+    if (width <= 0.0) {
+        return;
+    }
+    NSInteger index = (NSInteger)floor((self.scrollView.contentOffset.x + width * 0.5) / width);
+    NSInteger maxIndex = MAX((NSInteger)self.paths.count - 1, 0);
+    index = MIN(MAX(index, 0), maxIndex);
+    if (index == self.currentIndex) {
+        return;
+    }
+    NSNumber *previous = @(self.currentIndex);
+    if (self.playerCache[previous]) {
+        [self.playerCache[previous] pause];
+    }
+    self.currentIndex = index;
+    [self ensurePageAt:index];
+    [self updateIndexLabel];
+}
+
+- (void)goToIndex:(NSInteger)index animated:(BOOL)animated {
+    NSInteger maxIndex = (NSInteger)self.paths.count - 1;
+    if (index < 0 || index > maxIndex) {
+        return;
+    }
+    CGFloat width = self.view.bounds.size.width;
+    [self.scrollView setContentOffset:CGPointMake(width * (CGFloat)index, 0.0) animated:animated];
+    NSNumber *previous = @(self.currentIndex);
+    if (self.playerCache[previous]) {
+        [self.playerCache[previous] pause];
+    }
+    self.currentIndex = index;
+    [self ensurePageAt:index];
+    [self updateIndexLabel];
+}
+
+#pragma mark 幻燈片
+
+- (void)slideshowTapped {
+    if (self.slideshowActive) {
+        [self stopSlideshow];
+    } else {
+        [self startSlideshow];
+    }
+}
+
+- (void)startSlideshow {
+    if (self.paths.count < 2) {
+        return;
+    }
+    [self stopSlideshow];
+    self.slideshowActive = YES;
+    [self.slideshowButton setTitle:@"停止" forState:UIControlStateNormal];
+    [self scheduleNextSlide];
+}
+
+- (void)stopSlideshow {
+    self.slideshowActive = NO;
+    [self.slideshowTimer invalidate];
+    self.slideshowTimer = nil;
+    [self.slideshowButton setTitle:@"幻燈片" forState:UIControlStateNormal];
+}
+
+- (void)scheduleNextSlide {
+    [self.slideshowTimer invalidate];
+    __weak typeof(self) weakSelf = self;
+    self.slideshowTimer = [NSTimer scheduledTimerWithTimeInterval:self.slideshowInterval
+                                                          repeats:NO
+                                                            block:^(NSTimer *timer) {
+        IGPSAlbumPagerViewController *strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf.slideshowActive) {
+            return;
+        }
+        NSInteger next = strongSelf.randomOrder ? [strongSelf nextRandomIndex] : strongSelf.currentIndex + 1;
+        if (next < 0 || next >= (NSInteger)strongSelf.paths.count) {
+            [strongSelf stopSlideshow];
+            return;
+        }
+        [strongSelf goToIndex:next animated:YES];
+        [strongSelf scheduleNextSlide];
+    }];
+}
+
+#pragma mark 兩側點擊與按鈕
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    // 底部按鈕等 UIControl 不吃翻頁手勢
+    UIView *node = touch.view;
+    while (node) {
+        if ([node isKindOfClass:[UIControl class]]) {
+            return NO;
+        }
+        node = node.superview;
+    }
+    return YES;
+}
+
+- (void)handleTap:(UITapGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateEnded) {
+        return;
+    }
+    CGFloat width = self.view.bounds.size.width;
+    if (width <= 0.0) {
+        return;
+    }
+    CGPoint point = [gesture locationInView:self.view];
+    if (point.y < 70.0) {
+        return;
+    }
+    // 以目前可見頁為基準：動畫途中 currentIndex 可能已超前，會造成「要點兩下」
+    NSInteger total = (NSInteger)self.paths.count;
+    NSInteger base = (NSInteger)((self.scrollView.contentOffset.x / width) + 0.5);
+    if (base < 0 || base >= total) {
+        base = self.currentIndex;
+    }
+    if (point.x <= width * 0.33) {
+        [self goToIndex:base - 1 animated:YES];
+    } else if (point.x >= width * 0.67) {
+        [self goToIndex:base + 1 animated:YES];
+    }
+}
+
+- (void)intervalTapped {
+    NSArray<NSNumber *> *options = @[@0.5, @1.0, @1.5, @2.0, @2.5, @3.0, @4.0, @5.0, @6.0, @8.0, @10.0];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"幻燈片間隔"
+                                                                   message:nil
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (NSNumber *option in options) {
+        NSString *title = [NSString stringWithFormat:@"%.1f 秒", option.doubleValue];
+        [sheet addAction:[UIAlertAction actionWithTitle:title
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *action) {
+            weakSelf.slideshowInterval = option.doubleValue;
+            [weakSelf.intervalButton setTitle:title forState:UIControlStateNormal];
+            if (weakSelf.slideshowActive) {
+                [weakSelf scheduleNextSlide];
+            }
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    if (sheet.popoverPresentationController) {
+        sheet.popoverPresentationController.sourceView = self.intervalButton;
+        sheet.popoverPresentationController.sourceRect = self.intervalButton.bounds;
+    }
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)orderTapped {
+    self.randomOrder = !self.randomOrder;
+    if (!self.playedIndexes) {
+        self.playedIndexes = [NSMutableSet set];
+    }
+    [self.playedIndexes removeAllObjects];
+    [self.orderButton setTitle:(self.randomOrder ? @"隨機" : @"順序") forState:UIControlStateNormal];
+    [self.orderButton setTitleColor:(self.randomOrder ? [UIColor colorWithRed:1.0 green:0.62 blue:0.2 alpha:1.0]
+                                                      : [UIColor whiteColor])
+                           forState:UIControlStateNormal];
+
+    // 打亂瀏覽順序：整份重新洗牌（不再把目前這張釘在最前面，否則畫面看起來沒變）
+    NSString *currentPath = nil;
+    if (self.currentIndex >= 0 && self.currentIndex < (NSInteger)self.paths.count) {
+        currentPath = self.paths[(NSUInteger)self.currentIndex];
+    }
+
+    if (self.randomOrder) {
+        NSArray<NSString *> *previous = self.paths;
+        NSMutableArray<NSString *> *result = nil;
+        NSInteger attempt = 0;
+        do {
+            result = [self.paths mutableCopy];
+            for (NSInteger i = (NSInteger)result.count - 1; i > 0; i--) {
+                uint32_t j = arc4random_uniform((uint32_t)(i + 1));
+                [result exchangeObjectAtIndex:(NSUInteger)i withObjectAtIndex:j];
+            }
+            attempt += 1;
+        } while (attempt < 6 && previous.count > 1 && [result isEqualToArray:previous]);
+
+        // 連續撞到完全相同：直接輪轉一位，保證排列一定不同
+        if (previous.count > 1 && [result isEqualToArray:previous]) {
+            NSString *first = result.firstObject;
+            [result removeObjectAtIndex:0];
+            [result addObject:first];
+        }
+
+        self.paths = result;
+        // 從洗牌後的第一張開始，按下後的效果立刻看得見
+        [self rebuildPagesKeepingIndex:0];
+    } else {
+        NSArray<NSString *> *origin = self.originalPaths ?: self.paths;
+        NSInteger index = 0;
+        if (currentPath) {
+            NSUInteger found = [origin indexOfObject:currentPath];
+            if (found != NSNotFound) {
+                index = (NSInteger)found;
+            }
+        }
+        self.paths = origin;
+        [self rebuildPagesKeepingIndex:index];
+    }
+
+    [self.playedIndexes addObject:@(self.currentIndex)];
+
+    if (self.slideshowActive) {
+        [self scheduleNextSlide];
+    }
+}
+
+- (void)rebuildPagesKeepingIndex:(NSInteger)index {
+    for (UIView *page in self.pageCache.allValues) {
+        [page removeFromSuperview];
+    }
+    [self.pageCache removeAllObjects];
+    for (AVPlayer *player in self.playerCache.allValues) {
+        [player pause];
+    }
+    [self.playerCache removeAllObjects];
+
+    NSInteger total = (NSInteger)self.paths.count;
+    NSInteger target = index;
+    if (target < 0) {
+        target = 0;
+    }
+    if (total > 0 && target > total - 1) {
+        target = total - 1;
+    }
+    self.currentIndex = target;
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
+    [self ensurePageAt:self.currentIndex];
+    [self updateIndexLabel];
+    CGFloat width = self.view.bounds.size.width;
+    [self.scrollView setContentOffset:CGPointMake(width * (CGFloat)self.currentIndex, 0.0) animated:NO];
+}
+
+- (NSInteger)nextRandomIndex {
+    NSInteger total = (NSInteger)self.paths.count;
+    if (total <= 1) {
+        return -1;
+    }
+    if (!self.playedIndexes) {
+        self.playedIndexes = [NSMutableSet set];
+    }
+    [self.playedIndexes addObject:@(self.currentIndex)];
+
+    NSMutableArray<NSNumber *> *candidates = [NSMutableArray array];
+    for (NSInteger i = 0; i < total; i++) {
+        if (![self.playedIndexes containsObject:@(i)]) {
+            [candidates addObject:@(i)];
+        }
+    }
+    if (candidates.count == 0) {
+        [self.playedIndexes removeAllObjects];
+        [self.playedIndexes addObject:@(self.currentIndex)];
+        for (NSInteger i = 0; i < total; i++) {
+            if (i != self.currentIndex) {
+                [candidates addObject:@(i)];
+            }
+        }
+    }
+    if (candidates.count == 0) {
+        return -1;
+    }
+    uint32_t pick = arc4random_uniform((uint32_t)candidates.count);
+    return candidates[pick].integerValue;
+}
+
+- (void)closeTapped {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+@end
