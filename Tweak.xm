@@ -1687,36 +1687,32 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
     NSURL *tsURL = [NSURL fileURLWithPath:tsPath];
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:tsURL options:nil];
     __weak typeof(self) weakSelf = self;
-    [weakSelf runExportWithAsset:asset presetName:AVAssetExportPresetPassthrough outputPath:mp4Path completion:^(BOOL success, NSString *errorMessage) {
-        if (success) {
-            completion(YES, nil);
-        } else {
-            [weakSelf runExportWithAsset:asset presetName:AVAssetExportPresetHighestQuality outputPath:mp4Path completion:completion];
-        }
-    }];
+    // TS 是串流容器、MP4 是索引容器，無法 passthrough 轉封裝；
+    // 直接用 HighestQuality 重新編碼，避免 AVFCore 因 outputFileType=nil 拋異常。
+    [weakSelf runExportWithAsset:asset presetName:AVAssetExportPresetHighestQuality outputPath:mp4Path completion:completion];
 }
 
 - (void)runExportWithAsset:(AVURLAsset *)asset presetName:(NSString *)presetName outputPath:(NSString *)outputPath completion:(void (^)(BOOL, NSString *))completion {
-    AVAssetExportSession *exportSession = [AVAssetExportSession exportSessionWithAsset:asset presetName:presetName];
-    if (!exportSession) {
-        completion(NO, @"無法建立匯出器");
-        return;
-    }
-    [[NSFileManager defaultManager] removeItemAtPath:outputPath error:nil];
-    exportSession.outputURL = [NSURL fileURLWithPath:outputPath];
-    if ([presetName isEqualToString:AVAssetExportPresetPassthrough]) {
-        exportSession.outputFileType = nil;
-    } else {
-        exportSession.outputFileType = AVFileTypeMPEG4;
-    }
-    exportSession.shouldOptimizeForNetworkUse = NO;
-    [exportSession exportAsynchronouslyWithCompletionHandler:^{
-        if (exportSession.status == AVAssetExportSessionStatusCompleted) {
-            completion(YES, nil);
-        } else {
-            completion(NO, exportSession.error.localizedDescription ?: [NSString stringWithFormat:@"status %ld", (long)exportSession.status]);
+    @try {
+        AVAssetExportSession *exportSession = [AVAssetExportSession exportSessionWithAsset:asset presetName:presetName];
+        if (!exportSession) {
+            completion(NO, @"無法建立匯出器");
+            return;
         }
-    }];
+        [[NSFileManager defaultManager] removeItemAtPath:outputPath error:nil];
+        exportSession.outputURL = [NSURL fileURLWithPath:outputPath];
+        exportSession.outputFileType = AVFileTypeMPEG4;
+        exportSession.shouldOptimizeForNetworkUse = NO;
+        [exportSession exportAsynchronouslyWithCompletionHandler:^{
+            if (exportSession.status == AVAssetExportSessionStatusCompleted) {
+                completion(YES, nil);
+            } else {
+                completion(NO, exportSession.error.localizedDescription ?: [NSString stringWithFormat:@"status %ld", (long)exportSession.status]);
+            }
+        }];
+    } @catch (NSException *exception) {
+        completion(NO, [NSString stringWithFormat:@"匯出異常：%@", exception.reason ?: exception.name]);
+    }
 }
 
 // 存檔成功的統一處理：toast + 需要時自動上傳
