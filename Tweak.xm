@@ -1539,6 +1539,11 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
             completion(nil, error ?: [NSError errorWithDomain:@"IGPS" code:-2 userInfo:@{NSLocalizedDescriptionKey:@"播放清單為空"}]);
             return;
         }
+        if ([response isKindOfClass:[NSHTTPURLResponse class]] && [(NSHTTPURLResponse *)response statusCode] != 200) {
+            NSInteger httpStatus = [(NSHTTPURLResponse *)response statusCode];
+            completion(nil, [NSError errorWithDomain:@"IGPS" code:httpStatus userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"m3u8 HTTP %ld", (long)httpStatus]}]);
+            return;
+        }
         NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
         if (!text) {
             completion(nil, [NSError errorWithDomain:@"IGPS" code:-3 userInfo:@{NSLocalizedDescriptionKey:@"播放清單編碼錯誤"}]);
@@ -1565,17 +1570,31 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
                 return;
             }
         }
-        // media playlist：收集分片
+        // media playlist：收集分片（fMP4 的 #EXT-X-MAP init segment 插到最前）
         NSMutableArray<NSURL *> *segments = [NSMutableArray array];
+        NSURL *initSegmentURL = nil;
         for (NSString *raw in lines) {
             NSString *line = [raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-            if (line.length == 0 || [line hasPrefix:@"#"]) {
+            if (line.length == 0) {
+                continue;
+            }
+            if ([line hasPrefix:@"#EXT-X-MAP"]) {
+                NSArray<NSString *> *mapParts = [line componentsSeparatedByString:@"\""];
+                if (mapParts.count >= 2 && mapParts[1].length > 0) {
+                    initSegmentURL = [NSURL URLWithString:mapParts[1] relativeToURL:url];
+                }
+                continue;
+            }
+            if ([line hasPrefix:@"#"]) {
                 continue;
             }
             NSURL *segmentURL = [NSURL URLWithString:line relativeToURL:url];
             if (segmentURL) {
                 [segments addObject:segmentURL];
             }
+        }
+        if (initSegmentURL) {
+            [segments insertObject:initSegmentURL atIndex:0];
         }
         completion(segments, nil);
     }] resume];
@@ -1613,12 +1632,6 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
             return;
         }
         NSString *extension = segments.firstObject.pathExtension.lowercaseString;
-        if (![extension isEqualToString:@"ts"]) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf flash:@"此影片分片格式不支援合併（僅支援 .ts）"];
-            });
-            return;
-        }
         NSString *directory = IGPSImagesDirectory();
         if (directory.length == 0) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -1626,16 +1639,18 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
             });
             return;
         }
-        [weakSelf finalizeHLSToMP4:buffer directory:directory];
+        [weakSelf finalizeHLSToMP4:buffer directory:directory sourceExtension:(extension.length ? extension : @"ts")];
     }];
 }
 
-// 合併完成後：寫臨時 .ts → AVAssetExportSession 重封裝成 .mp4；失敗則退回 .ts
-- (void)finalizeHLSToMP4:(NSData *)buffer directory:(NSString *)directory {
+// 合併完成後：寫臨時檔 → AVAssetExportSession 重封裝成 .mp4；失敗則退回原始格式
+- (void)finalizeHLSToMP4:(NSData *)buffer directory:(NSString *)directory sourceExtension:(NSString *)sourceExtension {
     __weak typeof(self) weakSelf = self;
     NSString *baseName = [NSString stringWithFormat:@"%.0f-%08x",
                           [[NSDate date] timeIntervalSince1970], arc4random()];
-    NSString *tmpName = [NSString stringWithFormat:@"igps-%@.ts", baseName];
+    // .ts 用 .ts；fMP4 合併內容以 .mp4 最接近（init 段 + moof 分片）
+    NSString *tmpExt = [sourceExtension isEqualToString:@"ts"] ? @"ts" : @"mp4";
+    NSString *tmpName = [NSString stringWithFormat:@"igps-%@.%@", baseName, tmpExt];
     NSString *tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:tmpName];
     if (![buffer writeToFile:tmpPath atomically:YES]) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1651,12 +1666,12 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
             if (success) {
                 [weakSelf finishMediaSavedWithName:mp4Name];
             } else {
-                NSString *tsName = [baseName stringByAppendingString:@".ts"];
-                NSString *tsPath = [directory stringByAppendingPathComponent:tsName];
-                if ([buffer writeToFile:tsPath atomically:YES]) {
-                    [weakSelf finishMediaSavedWithName:tsName];
+                NSString *fallbackName = [baseName stringByAppendingPathExtension:tmpExt];
+                NSString *fallbackPath = [directory stringByAppendingPathComponent:fallbackName];
+                if ([buffer writeToFile:fallbackPath atomically:YES]) {
+                    [weakSelf finishMediaSavedWithName:fallbackName];
                     dispatch_async(dispatch_get_main_queue(), ^{
-                        [weakSelf flash:[NSString stringWithFormat:@"mp4 轉換失敗（%@），已改存 .ts", errorMessage ?: @"未知"]];
+                        [weakSelf flash:[NSString stringWithFormat:@"mp4 轉換失敗（%@），已改存 .%@", errorMessage ?: @"未知", tmpExt]];
                     });
                 } else {
                     dispatch_async(dispatch_get_main_queue(), ^{
@@ -1739,6 +1754,11 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
     [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         if (error || data.length == 0) {
             completion(error ?: [NSError errorWithDomain:@"IGPS" code:-4 userInfo:@{NSLocalizedDescriptionKey:@"分片為空"}]);
+            return;
+        }
+        if ([response isKindOfClass:[NSHTTPURLResponse class]] && [(NSHTTPURLResponse *)response statusCode] != 200) {
+            NSInteger httpStatus = [(NSHTTPURLResponse *)response statusCode];
+            completion([NSError errorWithDomain:@"IGPS" code:httpStatus userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"分段 %lu HTTP %ld", (unsigned long)index, (long)httpStatus]}]);
             return;
         }
         [buffer appendData:data];
