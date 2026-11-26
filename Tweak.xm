@@ -1799,6 +1799,14 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
     if (text.length == 0) {
         return;
     }
+    // 下載/上傳/匯出回調可能在背景執行緒，UIKit 與 Auto Layout 只能在主執行緒操作；
+    // 不在主執行緒就切回主執行緒再執行，避免 CoreAutoLayout 線程斷言造成崩潰。
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self flash:text];
+        });
+        return;
+    }
     if (!self.toastLabel) {
         UILabel *toast = [[UILabel alloc] init];
         toast.numberOfLines = 0;
