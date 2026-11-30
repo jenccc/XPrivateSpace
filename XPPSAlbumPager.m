@@ -96,6 +96,8 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 @property (nonatomic, assign) BOOL scrubbing;
 @property (nonatomic, assign) float playbackRate;
 @property (nonatomic, strong) id timeObserverToken;
+@property (nonatomic, strong) UIButton *closeButton;
+@property (nonatomic, assign) BOOL chromeHidden;
 
 @end
 
@@ -214,6 +216,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     [close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
     close.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:close];
+    self.closeButton = close;
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
 
@@ -406,9 +409,18 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
                      withVelocity:(CGPoint)velocity
               targetContentOffset:(inout CGPoint *)targetContentOffset {
     // 已取消循環：邊界滑動維持原本停住的行為
-    (void)scrollView;
-    (void)velocity;
-    (void)targetContentOffset;
+    CGFloat width = scrollView.bounds.size.width;
+    NSInteger total = (NSInteger)self.paths.count;
+    if (width <= 0.0 || total < 2) {
+        return;
+    }
+    NSInteger lastIndex = total - 1;
+    // 循環：最後一張再往下一張滑 → 接第一張；第一張往回滑 → 接最後一張
+    if (velocity.x > 0.30 && self.currentIndex >= lastIndex) {
+        self.pendingWrapTarget = 0;
+    } else if (velocity.x < -0.30 && self.currentIndex <= 0) {
+        self.pendingWrapTarget = lastIndex;
+    }
 }
 
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {
@@ -570,6 +582,11 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         return;
     }
     CGPoint point = [gesture locationInView:self.view];
+    // 組件已隱藏：任一處點擊先叫回來
+    if (self.chromeHidden) {
+        [self setChromeHidden:NO];
+        return;
+    }
     if (point.y < 70.0) {
         return;
     }
@@ -583,6 +600,9 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         [self goToIndex:base - 1 animated:YES];
     } else if (point.x >= width * 0.67) {
         [self goToIndex:base + 1 animated:YES];
+    } else {
+        // 中間三分之一：點一下隱藏浮動組件
+        [self setChromeHidden:YES];
     }
 }
 
@@ -998,6 +1018,24 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         return;
     }
     [self refreshVideoProgress];
+}
+
+- (void)setChromeHidden:(BOOL)hidden {
+    if (self.chromeHidden == hidden) {
+        return;
+    }
+    self.chromeHidden = hidden;
+    CGFloat alpha = hidden ? 0.0 : 1.0;
+    [UIView animateWithDuration:0.2
+                          delay:0.0
+                        options:UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{
+        self.closeButton.alpha = alpha;
+        self.indexLabel.alpha = alpha;
+        self.slideDock.alpha = alpha;
+        self.videoBar.alpha = alpha;
+    }
+                     completion:nil];
 }
 
 - (void)closeTapped {
