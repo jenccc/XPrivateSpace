@@ -145,9 +145,9 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     self.indexLabel = indexLabel;
 
     UIButton *slideshow = [UIButton buttonWithType:UIButtonTypeSystem];
-    [slideshow setTitle:@"幻燈片" forState:UIControlStateNormal];
-    [slideshow setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    slideshow.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
+    [slideshow setImage:[UIImage systemImageNamed:@"play.rectangle.fill"] forState:UIControlStateNormal];
+    slideshow.tintColor = [UIColor whiteColor];
+    slideshow.accessibilityLabel = @"幻燈片";
     slideshow.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
     slideshow.layer.cornerRadius = 16.0;
     [slideshow addTarget:self action:@selector(slideshowTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -168,9 +168,9 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     self.intervalButton = intervalButton;
 
     UIButton *orderButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [orderButton setTitle:@"順序" forState:UIControlStateNormal];
-    [orderButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    orderButton.titleLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
+    [orderButton setImage:[UIImage systemImageNamed:@"arrow.left.arrow.right"] forState:UIControlStateNormal];
+    orderButton.tintColor = [UIColor whiteColor];
+    orderButton.accessibilityLabel = @"順序播放";
     orderButton.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
     orderButton.layer.cornerRadius = 16.0;
     [orderButton addTarget:self action:@selector(orderTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -533,9 +533,9 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     }
     [self stopSlideshow];
     self.slideshowActive = YES;
-    [self.slideshowButton setTitle:@"停止" forState:UIControlStateNormal];
-    [self.slideshowButton setTitleColor:[UIColor colorWithRed:1.0 green:0.62 blue:0.2 alpha:1.0]
-                              forState:UIControlStateNormal];
+    [self.slideshowButton setImage:[UIImage systemImageNamed:@"stop.fill"] forState:UIControlStateNormal];
+    self.slideshowButton.tintColor = [UIColor colorWithRed:1.0 green:0.62 blue:0.2 alpha:1.0];
+    self.slideshowButton.accessibilityLabel = @"停止幻燈片";
     [self scheduleNextSlide];
 }
 
@@ -543,8 +543,9 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     self.slideshowActive = NO;
     [self.slideshowTimer invalidate];
     self.slideshowTimer = nil;
-    [self.slideshowButton setTitle:@"幻燈片" forState:UIControlStateNormal];
-    [self.slideshowButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [self.slideshowButton setImage:[UIImage systemImageNamed:@"play.rectangle.fill"] forState:UIControlStateNormal];
+    self.slideshowButton.tintColor = [UIColor whiteColor];
+    self.slideshowButton.accessibilityLabel = @"幻燈片";
 }
 
 - (void)scheduleNextSlide {
@@ -677,10 +678,11 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         self.playedIndexes = [NSMutableSet set];
     }
     [self.playedIndexes removeAllObjects];
-    [self.orderButton setTitle:(self.randomOrder ? @"隨機" : @"順序") forState:UIControlStateNormal];
-    [self.orderButton setTitleColor:(self.randomOrder ? [UIColor colorWithRed:1.0 green:0.62 blue:0.2 alpha:1.0]
-                                                      : [UIColor whiteColor])
-                           forState:UIControlStateNormal];
+    [self.orderButton setImage:[UIImage systemImageNamed:(self.randomOrder ? @"shuffle" : @"arrow.left.arrow.right")]
+                      forState:UIControlStateNormal];
+    self.orderButton.tintColor = self.randomOrder ? [UIColor colorWithRed:1.0 green:0.62 blue:0.2 alpha:1.0]
+                                                 : [UIColor whiteColor];
+    self.orderButton.accessibilityLabel = self.randomOrder ? @"隨機順序" : @"順序播放";
 
     // 打亂瀏覽順序：整份重新洗牌（不再把目前這張釘在最前面，否則畫面看起來沒變）
     NSString *currentPath = nil;
