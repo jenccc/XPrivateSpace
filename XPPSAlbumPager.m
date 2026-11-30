@@ -739,11 +739,18 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 }
 
 - (void)syncVideoControlsForIndex:(NSInteger)index {
+    BOOL isVideo = (index >= 0 && index < (NSInteger)self.paths.count &&
+                    XPPSPagerIsVideoPath(self.paths[(NSUInteger)index]));
+    // 影片頁不顯示幻灯類／排序按鈕（間隔只服務於幻灯，一併隱藏）
+    self.slideshowButton.hidden = isVideo;
+    self.intervalButton.hidden = isVideo;
+    self.orderButton.hidden = isVideo;
+    if (isVideo && self.slideshowActive) {
+        [self stopSlideshow];
+    }
     if (!self.videoBar) {
         return;
     }
-    BOOL isVideo = (index >= 0 && index < (NSInteger)self.paths.count &&
-                    XPPSPagerIsVideoPath(self.paths[(NSUInteger)index]));
     AVPlayer *player = isVideo ? self.playerCache[@(index)] : nil;
     if (!player) {
         [self setVideoControlsVisible:NO];
