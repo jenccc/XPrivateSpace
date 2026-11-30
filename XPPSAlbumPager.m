@@ -226,7 +226,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     self.indexLeadingConstraint = [indexLabel.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0];
     self.indexBottomConstraint = [indexLabel.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-30.0];
     self.indexTrailingConstraint = [indexLabel.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16.0];
-    self.indexTopConstraint = [indexLabel.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8.0];
+    self.indexTopConstraint = [indexLabel.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12.0];
 
     [NSLayoutConstraint activateConstraints:@[
         [scroll.topAnchor constraintEqualToAnchor:self.view.topAnchor],
