@@ -20,6 +20,14 @@ static BOOL XPPSPagerIsVideoPath(NSString *path) {
     return [XPPSPagerVideoExtensions() containsObject:path.pathExtension.lowercaseString];
 }
 
+static NSString *XPPSPagerTimeString(double seconds) {
+    if (!isfinite(seconds) || seconds < 0.0) {
+        return @"--:--";
+    }
+    NSInteger total = (NSInteger)llround(seconds);
+    return [NSString stringWithFormat:@"%ld:%02ld", (long)(total / 60), (long)(total % 60)];
+}
+
 UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     if (path.length == 0) {
         return nil;
@@ -69,6 +77,19 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 @property (nonatomic, assign) BOOL randomOrder;
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *playedIndexes;
 
+// 影片播放控制列（僅在目前頁為影片時顯示）
+@property (nonatomic, strong) UIView *videoBar;
+@property (nonatomic, strong) UIButton *playPauseButton;
+@property (nonatomic, strong) UISlider *videoSlider;
+@property (nonatomic, strong) UILabel *videoTimeLabel;
+@property (nonatomic, strong) UIButton *speedButton;
+@property (nonatomic, strong) UIButton *muteButton;
+@property (nonatomic, weak) AVPlayer *controlsPlayer;
+@property (nonatomic, assign) NSInteger controlsIndex;
+@property (nonatomic, assign) BOOL scrubbing;
+@property (nonatomic, assign) float playbackRate;
+@property (nonatomic, strong) id timeObserverToken;
+
 @end
 
 @implementation XPPSAlbumPagerViewController
@@ -87,6 +108,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         _originalPaths = _paths;
         _slideshowInterval = 3.0;
         _pendingWrapTarget = -1;
+        _playbackRate = 1.0;
     }
     return self;
 }
@@ -149,6 +171,8 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     [self.view addSubview:orderButton];
     self.orderButton = orderButton;
 
+    [self buildVideoControls];
+
     // 兩側點擊切換：掛在容器上（掛 scrollView 會被「停止慣性」吞掉第一下）
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
     tap.numberOfTapsRequired = 1;
@@ -195,6 +219,34 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         [slideshow.centerYAnchor constraintEqualToAnchor:indexLabel.centerYAnchor],
         [slideshow.widthAnchor constraintEqualToConstant:64.0],
         [slideshow.heightAnchor constraintEqualToConstant:32.0],
+
+        [self.videoBar.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0],
+        [self.videoBar.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16.0],
+        [self.videoBar.bottomAnchor constraintEqualToAnchor:indexLabel.topAnchor constant:-12.0],
+        [self.videoBar.heightAnchor constraintEqualToConstant:44.0],
+
+        [self.playPauseButton.leadingAnchor constraintEqualToAnchor:self.videoBar.leadingAnchor constant:4.0],
+        [self.playPauseButton.centerYAnchor constraintEqualToAnchor:self.videoBar.centerYAnchor],
+        [self.playPauseButton.widthAnchor constraintEqualToConstant:40.0],
+        [self.playPauseButton.heightAnchor constraintEqualToConstant:40.0],
+
+        [self.videoSlider.leadingAnchor constraintEqualToAnchor:self.playPauseButton.trailingAnchor constant:4.0],
+        [self.videoSlider.centerYAnchor constraintEqualToAnchor:self.videoBar.centerYAnchor],
+
+        [self.videoTimeLabel.leadingAnchor constraintEqualToAnchor:self.videoSlider.trailingAnchor constant:8.0],
+        [self.videoTimeLabel.centerYAnchor constraintEqualToAnchor:self.videoBar.centerYAnchor],
+        [self.videoTimeLabel.widthAnchor constraintEqualToConstant:78.0],
+
+        [self.speedButton.leadingAnchor constraintEqualToAnchor:self.videoTimeLabel.trailingAnchor constant:4.0],
+        [self.speedButton.centerYAnchor constraintEqualToAnchor:self.videoBar.centerYAnchor],
+        [self.speedButton.widthAnchor constraintEqualToConstant:44.0],
+        [self.speedButton.heightAnchor constraintEqualToConstant:30.0],
+
+        [self.muteButton.leadingAnchor constraintEqualToAnchor:self.speedButton.trailingAnchor constant:4.0],
+        [self.muteButton.trailingAnchor constraintEqualToAnchor:self.videoBar.trailingAnchor constant:-6.0],
+        [self.muteButton.centerYAnchor constraintEqualToAnchor:self.videoBar.centerYAnchor],
+        [self.muteButton.widthAnchor constraintEqualToConstant:44.0],
+        [self.muteButton.heightAnchor constraintEqualToConstant:30.0],
     ]];
 
     [self updateIndexLabel];
@@ -242,6 +294,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 - (void)dealloc {
     [_slideshowTimer invalidate];
     _slideshowTimer = nil;
+    [self detachVideoObservers];
 }
 
 #pragma mark 分頁
@@ -253,8 +306,12 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     NSNumber *key = @(index);
     if (self.pageCache[key]) {
         if (XPPSPagerIsVideoPath(self.paths[(NSUInteger)index])) {
-            [self.playerCache[key] play];
+            AVPlayer *cachedPlayer = self.playerCache[key];
+            if (cachedPlayer) {
+                cachedPlayer.rate = self.playbackRate;
+            }
         }
+        [self syncVideoControlsForIndex:index];
         return;
     }
 
@@ -270,7 +327,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         layer.frame = page.bounds;
         [page.layer addSublayer:layer];
         self.playerCache[key] = player;
-        [player play];
+        player.rate = self.playbackRate;
     } else {
         UIImageView *imageView = [[UIImageView alloc] initWithFrame:page.bounds];
         imageView.contentMode = UIViewContentModeScaleAspectFit;
@@ -289,6 +346,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 
     [self.scrollView addSubview:page];
     self.pageCache[key] = page;
+    [self syncVideoControlsForIndex:index];
 }
 
 - (void)updateIndexLabel {
@@ -431,6 +489,9 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         if ([node isKindOfClass:[UIControl class]]) {
             return NO;
         }
+        if (node == self.videoBar) {
+            return NO;
+        }
         node = node.superview;
     }
     return YES;
@@ -552,6 +613,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         [page removeFromSuperview];
     }
     [self.pageCache removeAllObjects];
+    [self detachVideoObservers];
     for (AVPlayer *player in self.playerCache.allValues) {
         [player pause];
     }
@@ -606,7 +668,252 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     return candidates[pick].integerValue;
 }
 
+#pragma mark 影片播放控制列
+
+- (UIButton *)buildPagerControlButton:(NSString *)title action:(SEL)action {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setTitle:title forState:UIControlStateNormal];
+    [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    button.titleLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
+    button.titleLabel.adjustsFontSizeToFitWidth = YES;
+    button.titleLabel.minimumScaleFactor = 0.7;
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
+- (void)buildVideoControls {
+    if (self.videoBar) {
+        return;
+    }
+
+    UIView *bar = [[UIView alloc] initWithFrame:CGRectZero];
+    bar.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
+    bar.layer.cornerRadius = 16.0;
+    bar.hidden = YES;
+    bar.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:bar];
+    self.videoBar = bar;
+
+    UIButton *playPause = [self buildPagerControlButton:@"播放" action:@selector(playPauseTapped)];
+    [bar addSubview:playPause];
+    self.playPauseButton = playPause;
+
+    UISlider *slider = [[UISlider alloc] initWithFrame:CGRectZero];
+    slider.minimumValue = 0.0;
+    slider.maximumValue = 1.0;
+    slider.continuous = YES;
+    slider.minimumTrackTintColor = [UIColor colorWithRed:1.0 green:0.62 blue:0.2 alpha:1.0];
+    slider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.35];
+    [slider addTarget:self action:@selector(videoSliderTouchDown) forControlEvents:UIControlEventTouchDown];
+    [slider addTarget:self action:@selector(videoSliderChanged) forControlEvents:UIControlEventValueChanged];
+    [slider addTarget:self action:@selector(videoSliderTouchUp)
+     forControlEvents:(UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel)];
+    slider.translatesAutoresizingMaskIntoConstraints = NO;
+    [bar addSubview:slider];
+    self.videoSlider = slider;
+
+    UILabel *timeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    timeLabel.textColor = [UIColor whiteColor];
+    timeLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.0 weight:UIFontWeightRegular];
+    timeLabel.textAlignment = NSTextAlignmentCenter;
+    timeLabel.text = @"0:00/--:--";
+    timeLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [bar addSubview:timeLabel];
+    self.videoTimeLabel = timeLabel;
+
+    UIButton *speed = [self buildPagerControlButton:@"1.0x" action:@selector(speedTapped)];
+    [bar addSubview:speed];
+    self.speedButton = speed;
+
+    UIButton *mute = [self buildPagerControlButton:@"有聲" action:@selector(muteTapped)];
+    [bar addSubview:mute];
+    self.muteButton = mute;
+}
+
+- (void)setVideoControlsVisible:(BOOL)visible {
+    if (!self.videoBar || self.videoBar.hidden == !visible) {
+        return;
+    }
+    self.videoBar.hidden = !visible;
+}
+
+- (void)syncVideoControlsForIndex:(NSInteger)index {
+    if (!self.videoBar) {
+        return;
+    }
+    BOOL isVideo = (index >= 0 && index < (NSInteger)self.paths.count &&
+                    XPPSPagerIsVideoPath(self.paths[(NSUInteger)index]));
+    AVPlayer *player = isVideo ? self.playerCache[@(index)] : nil;
+    if (!player) {
+        [self setVideoControlsVisible:NO];
+        [self detachVideoObservers];
+        return;
+    }
+    if (self.controlsPlayer != player || self.controlsIndex != index) {
+        [self attachVideoObserversToPlayer:player index:index];
+    }
+    [self setVideoControlsVisible:YES];
+    [self refreshVideoButtons];
+    [self refreshVideoProgress];
+}
+
+- (void)attachVideoObserversToPlayer:(AVPlayer *)player index:(NSInteger)index {
+    [self detachVideoObservers];
+    self.controlsPlayer = player;
+    self.controlsIndex = index;
+    __weak typeof(self) weakSelf = self;
+    self.timeObserverToken = [player addPeriodicTimeObserverForInterval:CMTimeMake(1, 4)
+                                                                 queue:dispatch_get_main_queue()
+                                                            usingBlock:^(CMTime time) {
+        (void)time;
+        [weakSelf refreshVideoProgress];
+    }];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(videoDidPlayToEnd:)
+                                                 name:AVPlayerItemDidPlayToEndTimeNotification
+                                               object:player.currentItem];
+}
+
+- (void)detachVideoObservers {
+    if (self.controlsPlayer && self.timeObserverToken) {
+        [self.controlsPlayer removeTimeObserver:self.timeObserverToken];
+    }
+    self.timeObserverToken = nil;
+    [[NSNotificationCenter defaultCenter] removeObserver:self
+                                                    name:AVPlayerItemDidPlayToEndTimeNotification
+                                                  object:nil];
+    self.controlsPlayer = nil;
+    self.scrubbing = NO;
+}
+
+- (void)refreshVideoProgress {
+    AVPlayer *player = self.controlsPlayer;
+    if (!player || !self.videoSlider) {
+        return;
+    }
+    double current = CMTimeGetSeconds(player.currentTime);
+    if (!isfinite(current) || current < 0.0) {
+        current = 0.0;
+    }
+    AVPlayerItem *item = player.currentItem;
+    double duration = item ? CMTimeGetSeconds(item.duration) : NAN;
+    BOOL hasDuration = isfinite(duration) && duration > 0.0;
+
+    self.videoSlider.enabled = hasDuration;
+    if (hasDuration) {
+        self.videoSlider.maximumValue = (float)duration;
+    }
+    if (!self.scrubbing) {
+        self.videoSlider.value = (float)(hasDuration ? MIN(current, duration) : 0.0);
+    }
+    self.videoTimeLabel.text = [NSString stringWithFormat:@"%@/%@",
+                                XPPSPagerTimeString(current),
+                                XPPSPagerTimeString(hasDuration ? duration : NAN)];
+    [self refreshPlayPauseTitle];
+}
+
+- (void)refreshVideoButtons {
+    [self.speedButton setTitle:[NSString stringWithFormat:@"%.1fx", self.playbackRate]
+                      forState:UIControlStateNormal];
+    BOOL muted = self.controlsPlayer.muted;
+    [self.muteButton setTitle:(muted ? @"靜音" : @"有聲") forState:UIControlStateNormal];
+    [self.muteButton setTitleColor:(muted ? [UIColor colorWithRed:1.0 green:0.62 blue:0.2 alpha:1.0]
+                                            : [UIColor whiteColor])
+                          forState:UIControlStateNormal];
+}
+
+- (void)refreshPlayPauseTitle {
+    AVPlayer *player = self.controlsPlayer;
+    if (!player) {
+        return;
+    }
+    BOOL playing = player.rate > 0.0;
+    BOOL ended = NO;
+    if (!playing && player.currentItem) {
+        double duration = CMTimeGetSeconds(player.currentItem.duration);
+        double current = CMTimeGetSeconds(player.currentTime);
+        ended = isfinite(duration) && duration > 0.0 && isfinite(current) && current >= duration - 0.05;
+    }
+    [self.playPauseButton setTitle:(playing ? @"暫停" : (ended ? @"重播" : @"播放"))
+                          forState:UIControlStateNormal];
+}
+
+- (void)playPauseTapped {
+    AVPlayer *player = self.controlsPlayer;
+    if (!player) {
+        return;
+    }
+    if (player.rate > 0.0) {
+        [player pause];
+        [self refreshPlayPauseTitle];
+        return;
+    }
+    double duration = CMTimeGetSeconds(player.currentItem.duration);
+    double current = CMTimeGetSeconds(player.currentTime);
+    if (isfinite(duration) && duration > 0.0 && isfinite(current) && current >= duration - 0.05) {
+        [player seekToTime:kCMTimeZero toleranceBefore:CMTimeMake(1, 10) toleranceAfter:CMTimeMake(1, 10)];
+    }
+    player.rate = self.playbackRate;
+    [self refreshPlayPauseTitle];
+    [self refreshVideoProgress];
+}
+
+- (void)speedTapped {
+    NSArray<NSNumber *> *options = @[@1.0, @1.5, @2.0];
+    NSUInteger next = 0;
+    for (NSUInteger i = 0; i < options.count; i++) {
+        if (fabs(options[i].doubleValue - (double)self.playbackRate) < 0.01) {
+            next = (i + 1) % options.count;
+            break;
+        }
+    }
+    self.playbackRate = (float)options[next].doubleValue;
+    if (self.controlsPlayer.rate > 0.0) {
+        self.controlsPlayer.rate = self.playbackRate;
+    }
+    [self refreshVideoButtons];
+}
+
+- (void)muteTapped {
+    AVPlayer *player = self.controlsPlayer;
+    if (!player) {
+        return;
+    }
+    player.muted = !player.muted;
+    [self refreshVideoButtons];
+}
+
+- (void)videoSliderTouchDown {
+    self.scrubbing = YES;
+}
+
+- (void)videoSliderChanged {
+    double duration = self.controlsPlayer ? CMTimeGetSeconds(self.controlsPlayer.currentItem.duration) : NAN;
+    self.videoTimeLabel.text = [NSString stringWithFormat:@"%@/%@",
+                                XPPSPagerTimeString((double)self.videoSlider.value),
+                                XPPSPagerTimeString(duration)];
+}
+
+- (void)videoSliderTouchUp {
+    self.scrubbing = NO;
+    AVPlayer *player = self.controlsPlayer;
+    if (!player) {
+        return;
+    }
+    CMTime target = CMTimeMakeWithSeconds((double)self.videoSlider.value, 600);
+    [player seekToTime:target toleranceBefore:CMTimeMake(1, 10) toleranceAfter:CMTimeMake(1, 10)];
+}
+
+- (void)videoDidPlayToEnd:(NSNotification *)notification {
+    if (!self.controlsPlayer || notification.object != self.controlsPlayer.currentItem) {
+        return;
+    }
+    [self refreshVideoProgress];
+}
+
 - (void)closeTapped {
+    [self detachVideoObservers];
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
