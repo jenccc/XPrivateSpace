@@ -101,6 +101,8 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 
 @implementation XPPSAlbumPagerViewController
 
+@synthesize chromeHidden = _chromeHidden;
+
 - (instancetype)initWithPaths:(NSArray<NSString *> *)paths startIndex:(NSInteger)index {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
@@ -1077,7 +1079,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     if (self.chromeHidden == hidden) {
         return;
     }
-    self.chromeHidden = hidden;
+    _chromeHidden = hidden;
     CGFloat alpha = hidden ? 0.0 : 1.0;
     [UIView animateWithDuration:0.2
                           delay:0.0
