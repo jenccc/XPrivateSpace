@@ -73,6 +73,8 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 @property (nonatomic, assign) NSInteger pendingWrapTarget;
 @property (nonatomic, strong) UIButton *intervalButton;
 @property (nonatomic, strong) UIButton *orderButton;
+// 幻燈片／間隔／順序的懸浮膠囊
+@property (nonatomic, strong) UIView *slideDock;
 @property (nonatomic, assign) NSTimeInterval slideshowInterval;
 @property (nonatomic, assign) BOOL randomOrder;
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *playedIndexes;
@@ -171,6 +173,24 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     [self.view addSubview:orderButton];
     self.orderButton = orderButton;
 
+    // 三顆按鈕收進同一個懸浮膠囊，不再各自貼在畫面底線
+    UIView *dock = [[UIView alloc] initWithFrame:CGRectZero];
+    dock.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
+    dock.layer.cornerRadius = 17.0;
+    dock.layer.shadowColor = [UIColor blackColor].CGColor;
+    dock.layer.shadowOpacity = 0.35;
+    dock.layer.shadowRadius = 8.0;
+    dock.layer.shadowOffset = CGSizeMake(0.0, 3.0);
+    dock.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:dock];
+    self.slideDock = dock;
+
+    for (UIButton *chip in @[slideshow, intervalButton, orderButton]) {
+        [dock addSubview:chip];
+        chip.backgroundColor = [UIColor clearColor];
+        chip.layer.cornerRadius = 0.0;
+    }
+
     [self buildVideoControls];
 
     // 兩側點擊切換：掛在容器上（掛 scrollView 會被「停止慣性」吞掉第一下）
@@ -191,6 +211,12 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     [self.view addSubview:close];
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+
+    // 影片控制列改成懸浮膠囊：寬度以 320 為目標，螢幕太窄時讓安全區邊界取勝
+    NSLayoutConstraint *videoBarWidth = [self.videoBar.widthAnchor constraintEqualToConstant:320.0];
+    videoBarWidth.priority = UILayoutPriorityDefaultHigh;
+    videoBarWidth.active = YES;
+
     [NSLayoutConstraint activateConstraints:@[
         [scroll.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
@@ -201,28 +227,34 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         [close.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8.0],
 
         [indexLabel.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0],
-        [indexLabel.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-24.0],
+        [indexLabel.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-30.0],
         [indexLabel.widthAnchor constraintEqualToConstant:76.0],
-        [indexLabel.heightAnchor constraintEqualToConstant:22.0],
+        [indexLabel.heightAnchor constraintEqualToConstant:24.0],
 
-        [orderButton.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16.0],
-        [orderButton.centerYAnchor constraintEqualToAnchor:indexLabel.centerYAnchor],
-        [orderButton.widthAnchor constraintEqualToConstant:56.0],
-        [orderButton.heightAnchor constraintEqualToConstant:32.0],
+        [dock.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16.0],
+        [dock.centerYAnchor constraintEqualToAnchor:indexLabel.centerYAnchor],
+        [dock.heightAnchor constraintEqualToConstant:34.0],
 
-        [intervalButton.trailingAnchor constraintEqualToAnchor:orderButton.leadingAnchor constant:-8.0],
-        [intervalButton.centerYAnchor constraintEqualToAnchor:indexLabel.centerYAnchor],
-        [intervalButton.widthAnchor constraintEqualToConstant:64.0],
-        [intervalButton.heightAnchor constraintEqualToConstant:32.0],
+        [slideshow.leadingAnchor constraintEqualToAnchor:dock.leadingAnchor constant:8.0],
+        [slideshow.centerYAnchor constraintEqualToAnchor:dock.centerYAnchor],
+        [slideshow.widthAnchor constraintEqualToConstant:60.0],
+        [slideshow.heightAnchor constraintEqualToConstant:34.0],
 
-        [slideshow.trailingAnchor constraintEqualToAnchor:intervalButton.leadingAnchor constant:-8.0],
-        [slideshow.centerYAnchor constraintEqualToAnchor:indexLabel.centerYAnchor],
-        [slideshow.widthAnchor constraintEqualToConstant:64.0],
-        [slideshow.heightAnchor constraintEqualToConstant:32.0],
+        [intervalButton.leadingAnchor constraintEqualToAnchor:slideshow.trailingAnchor],
+        [intervalButton.centerYAnchor constraintEqualToAnchor:dock.centerYAnchor],
+        [intervalButton.widthAnchor constraintEqualToConstant:56.0],
+        [intervalButton.heightAnchor constraintEqualToConstant:34.0],
 
-        [self.videoBar.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0],
-        [self.videoBar.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16.0],
-        [self.videoBar.bottomAnchor constraintEqualToAnchor:indexLabel.topAnchor constant:-12.0],
+        [orderButton.leadingAnchor constraintEqualToAnchor:intervalButton.trailingAnchor],
+        [orderButton.trailingAnchor constraintEqualToAnchor:dock.trailingAnchor constant:-8.0],
+        [orderButton.centerYAnchor constraintEqualToAnchor:dock.centerYAnchor],
+        [orderButton.widthAnchor constraintEqualToConstant:52.0],
+        [orderButton.heightAnchor constraintEqualToConstant:34.0],
+
+        [self.videoBar.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.videoBar.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:12.0],
+        [self.videoBar.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-12.0],
+        [self.videoBar.bottomAnchor constraintEqualToAnchor:indexLabel.topAnchor constant:-14.0],
         [self.videoBar.heightAnchor constraintEqualToConstant:44.0],
 
         [self.playPauseButton.leadingAnchor constraintEqualToAnchor:self.videoBar.leadingAnchor constant:4.0],
@@ -504,13 +536,13 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 #pragma mark 兩側點擊與按鈕
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
-    // 底部按鈕等 UIControl 不吃翻頁手勢
+    // 底部按鈕等 UIControl 不吃翻頁手勢；浮動膠囊本身也不翻頁
     UIView *node = touch.view;
     while (node) {
         if ([node isKindOfClass:[UIControl class]]) {
             return NO;
         }
-        if (node == self.videoBar) {
+        if (node == self.videoBar || node == self.slideDock) {
             return NO;
         }
         node = node.superview;
@@ -711,6 +743,10 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     UIView *bar = [[UIView alloc] initWithFrame:CGRectZero];
     bar.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
     bar.layer.cornerRadius = 16.0;
+    bar.layer.shadowColor = [UIColor blackColor].CGColor;
+    bar.layer.shadowOpacity = 0.35;
+    bar.layer.shadowRadius = 8.0;
+    bar.layer.shadowOffset = CGSizeMake(0.0, 3.0);
     bar.hidden = YES;
     bar.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:bar];
@@ -766,6 +802,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     self.slideshowButton.hidden = isVideo;
     self.intervalButton.hidden = isVideo;
     self.orderButton.hidden = isVideo;
+    self.slideDock.hidden = isVideo;
     if (isVideo && self.slideshowActive) {
         [self stopSlideshow];
     }
