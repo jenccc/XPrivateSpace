@@ -1,4 +1,5 @@
 {
+  "deploymentTarget" : "15.0",
   "frameworks" : [
     "Foundation",
     "UIKit",
@@ -7,6 +8,7 @@
   ],
   "name" : "IGPrivateSpace",
   "productName" : "DylixTweak",
+  "sdkVersion" : "16.4",
   "sources" : [
     "Tweak.xm",
     "IGPSMenu.m",
