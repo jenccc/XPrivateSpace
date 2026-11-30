@@ -357,8 +357,8 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 }
 
 - (BOOL)prefersStatusBarHidden {
-    // 點中間隱藏組件時進入全螢幕，狀態列一起收起
-    return self.chromeHidden;
+    // 全螢幕（隱藏組件）時仍保留狀態列的時間與電量
+    return NO;
 }
 
 - (BOOL)prefersHomeIndicatorAutoHidden {
@@ -1089,8 +1089,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         self.indexLabel.alpha = alpha;
         self.slideDock.alpha = alpha;
         self.videoBar.alpha = alpha;
-        // 狀態列與 Home Indicator 跟著全螢幕一起進出
-        [self setNeedsStatusBarAppearanceUpdate];
+        // Home Indicator 跟著全螢幕進出，狀態列保留不動
         [self setNeedsUpdateOfHomeIndicatorAutoHidden];
     }
                      completion:nil];
