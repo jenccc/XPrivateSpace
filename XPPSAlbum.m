@@ -178,8 +178,64 @@ static void XPPSAlbumMigrateLegacyFolder(void) {
     }
 }
 
+// 舊版預設下載資料夾（改名前的預設值）一次性搬到目前的資料夾設定；子資料夾（yyyy-MM）連內容一起搬
+static void XPPSMigrateLegacyDownloadFolder(void) {
+    static BOOL migrated = NO;
+    if (migrated) {
+        return;
+    }
+    migrated = YES;
+
+    // 改名前的預設資料夾名；只供一次性搬移，不再作為新預設
+    NSString *legacyName = @"IG下載";
+
+    NSArray<NSString *> *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
+    if (documents.count == 0) {
+        return;
+    }
+    NSFileManager *manager = [NSFileManager defaultManager];
+    NSString *legacyDirectory = [[documents firstObject] stringByAppendingPathComponent:legacyName];
+
+    BOOL isDirectory = NO;
+    if (![manager fileExistsAtPath:legacyDirectory isDirectory:&isDirectory] || !isDirectory) {
+        return;
+    }
+    // 使用者自己把資料夾名設成舊名，就不動它
+    if ([[XPPSSettings shared].folderName isEqualToString:legacyName]) {
+        return;
+    }
+    NSString *target = XPPSImagesDirectory();
+    if (target.length == 0 || [target isEqualToString:legacyDirectory]) {
+        return;
+    }
+
+    for (NSString *name in [manager contentsOfDirectoryAtPath:legacyDirectory error:NULL]) {
+        if ([name hasPrefix:@"."]) {
+            continue;
+        }
+        NSString *source = [legacyDirectory stringByAppendingPathComponent:name];
+        NSString *destination = [target stringByAppendingPathComponent:name];
+        NSInteger counter = 1;
+        while ([manager fileExistsAtPath:destination]) {
+            NSString *ext = name.pathExtension;
+            NSString *stem = [name stringByDeletingPathExtension];
+            NSString *newName = ext.length > 0
+                ? [NSString stringWithFormat:@"%@_%ld.%@", stem, (long)counter, ext]
+                : [NSString stringWithFormat:@"%@_%ld", stem, (long)counter];
+            destination = [target stringByAppendingPathComponent:newName];
+            counter += 1;
+        }
+        [manager moveItemAtPath:source toPath:destination error:NULL];
+    }
+
+    if ([manager contentsOfDirectoryAtPath:legacyDirectory error:NULL].count == 0) {
+        [manager removeItemAtPath:legacyDirectory error:NULL];
+    }
+}
+
 static NSArray<XPPSAlbumItem *> *XPPSAlbumScanItems(void) {
     XPPSAlbumMigrateLegacyFolder();
+    XPPSMigrateLegacyDownloadFolder();
     NSString *root = XPPSImagesDirectory();
     if (root.length == 0) {
         return @[];
