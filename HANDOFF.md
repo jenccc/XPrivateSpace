@@ -8,7 +8,7 @@
 
 - 專案名稱：`XPrivateSpace`（Dylix 本機專案）
 - 產物：`XPrivateSpace.dylib` → `XPrivateSpace_<版本>_iphoneos-arm64(.e).deb`
-- 現行版本：**0.9.3**（control 檔；`com.dylix.xprivatespace`）
+- 現行版本：**0.9.4**（control 檔；`com.dylix.xprivatespace`）
 - 建置設定：SDK `16.4`、deploymentTarget `15.0`、C++ `gnu++17`
 - frameworks：`Foundation`、`UIKit`、`AVFoundation`、`CydiaSubstrate`
 - 編譯來源：`XPPSMain.xm`、`XPPSMenu.m`、`XPPSAlbum.m`、`XPPSAlbumPager.m`、`XPPSRemoteAlbum.m`
@@ -101,6 +101,7 @@
 - `XPPSSettings.shared`：`folderName`、`autoMonthFolder`、`scanAllFolders`、`autoUploadMode`(0/1/2)、`uploadOnNewFile`、`deleteAfterUpload`、`remotePath`、三個 toast 開關
 - 上傳：`MKCOL` → `XPPSFetchRemoteFileInfo`（PROPFIND 取 `href` + `getcontentlength`）→ **缺檔或大小不同才 PUT**
 - 雲端相簿：3 欄格狀、全部/JPG/影片、**縮圖磁碟快取**（`Caches/XPPSRemoteThumbs`）、點擊先把缺的檔案下載到 `tmp/XPPSRemotePlayback` 再開分頁器、長按多選 → `DELETE`
+- 傳輸層 `XPPSHTTP`：**https 走 NSURLSession；http 走 BSD socket 自建 HTTP/1.1**（主 App 的 ATS 會把明文 http 擋成 -1022「App Transport Security policy requires the use of a secure connection」）。PROPFIND／PUT／MKCOL／DELETE／GET 共 13 個呼叫點都已改成 `XPPSHTTPTask`。
 - 已知限制：`PROPFIND` 只 Depth 1；自簽 https 失敗；刪除雲端目前**無 UI 入口**
 
 ---
