@@ -426,6 +426,16 @@ static NSArray<XPPSAlbumItem *> *XPPSAlbumScanItems(void) {
     [super viewWillAppear:animated];
     // 相簿頁有自己的頂部列，隱藏外層導航欄避免上方多一條空白
     self.navigationController.navigationBarHidden = YES;
+    // 深色背景要配淺色狀態列文字，否則頂部時間會看不見
+    [self setNeedsStatusBarAppearanceUpdate];
+}
+
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return UIStatusBarStyleLightContent;
+}
+
+- (BOOL)prefersStatusBarHidden {
+    return NO;
 }
 
 - (void)viewDidLoad {
@@ -492,6 +502,8 @@ static NSArray<XPPSAlbumItem *> *XPPSAlbumScanItems(void) {
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
         [bar.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        // 即使安全區上邊距報告為 0，也至少給狀態列/時間欄留出 20pt
+        [bar.topAnchor constraintGreaterThanOrEqualToAnchor:self.view.topAnchor constant:20.0],
         [bar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [bar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [bar.heightAnchor constraintEqualToConstant:44.0],
