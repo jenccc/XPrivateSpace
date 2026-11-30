@@ -562,7 +562,8 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
             [strongSelf stopSlideshow];
             return;
         }
-        [strongSelf goToIndex:next animated:YES];
+        // 繞回前面的圖片時直接跳，避免整段往回捲動
+        [strongSelf goToIndex:next animated:(next > strongSelf.currentIndex)];
         [strongSelf scheduleNextSlide];
     }];
 }
@@ -581,6 +582,12 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     }
     NSInteger total = (NSInteger)self.paths.count;
     for (NSInteger i = self.currentIndex + 1; i < total; i++) {
+        if ([self pagerPathAtIndexIsImage:i]) {
+            return i;
+        }
+    }
+    // 循環：到尾端繞回第一張圖片（只有一張圖片時仍停住）
+    for (NSInteger i = 0; i < self.currentIndex; i++) {
         if ([self pagerPathAtIndexIsImage:i]) {
             return i;
         }
