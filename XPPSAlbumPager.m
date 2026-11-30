@@ -168,7 +168,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     self.intervalButton = intervalButton;
 
     UIButton *orderButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [orderButton setImage:[UIImage systemImageNamed:@"arrow.left.arrow.right"] forState:UIControlStateNormal];
+    [orderButton setImage:[UIImage systemImageNamed:@"arrow.triangle.2.circlepath"] forState:UIControlStateNormal];
     orderButton.tintColor = [UIColor whiteColor];
     orderButton.accessibilityLabel = @"順序播放";
     orderButton.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
@@ -355,7 +355,12 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 }
 
 - (BOOL)prefersStatusBarHidden {
-    return NO;
+    // 點中間隱藏組件時進入全螢幕，狀態列一起收起
+    return self.chromeHidden;
+}
+
+- (BOOL)prefersHomeIndicatorAutoHidden {
+    return self.chromeHidden;
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
@@ -678,7 +683,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         self.playedIndexes = [NSMutableSet set];
     }
     [self.playedIndexes removeAllObjects];
-    [self.orderButton setImage:[UIImage systemImageNamed:(self.randomOrder ? @"shuffle" : @"arrow.left.arrow.right")]
+    [self.orderButton setImage:[UIImage systemImageNamed:@"arrow.triangle.2.circlepath"]
                       forState:UIControlStateNormal];
     self.orderButton.tintColor = self.randomOrder ? [UIColor colorWithRed:1.0 green:0.62 blue:0.2 alpha:1.0]
                                                  : [UIColor whiteColor];
@@ -1082,6 +1087,9 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         self.indexLabel.alpha = alpha;
         self.slideDock.alpha = alpha;
         self.videoBar.alpha = alpha;
+        // 狀態列與 Home Indicator 跟著全螢幕一起進出
+        [self setNeedsStatusBarAppearanceUpdate];
+        [self setNeedsUpdateOfHomeIndicatorAutoHidden];
     }
                      completion:nil];
 }
