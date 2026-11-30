@@ -239,9 +239,12 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 
         [close.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0],
         [close.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8.0],
+        // 即使安全區上邊距報告為 0，也至少給狀態列/時間欄留出 20pt
+        [close.topAnchor constraintGreaterThanOrEqualToAnchor:self.view.topAnchor constant:20.0],
 
         self.indexLeadingConstraint,
         self.indexBottomConstraint,
+        [indexLabel.topAnchor constraintGreaterThanOrEqualToAnchor:self.view.topAnchor constant:20.0],
         [indexLabel.widthAnchor constraintEqualToConstant:76.0],
         [indexLabel.heightAnchor constraintEqualToConstant:24.0],
 
@@ -327,6 +330,15 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     [self ensurePageAt:self.currentIndex];
+}
+
+// 夑色背景配淺色狀態列文字，否則頂部時間會看不見
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return UIStatusBarStyleLightContent;
+}
+
+- (BOOL)prefersStatusBarHidden {
+    return NO;
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
