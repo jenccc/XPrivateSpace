@@ -72,7 +72,7 @@ FOUNDATION_EXPORT void IGPSFetchRemoteFileInfo(void (^completion)(NSDictionary<N
 
 @property (nonatomic, assign) BOOL scanAllFolders;       // 掃描 Documents 下所有資料夾
 
-@property (nonatomic, copy) NSString *folderName;        // 本地存儲資料夾名稱，預設 IG下載
+@property (nonatomic, copy) NSString *folderName;        // 本地存儲資料夾名稱，預設 XP下載
 @property (nonatomic, assign) BOOL autoMonthFolder;      // 依月份自動建立子資料夾
 @property (nonatomic, assign) NSInteger autoUploadMode;  // 0 關閉、1 增量、2 完整
 @property (nonatomic, assign) BOOL uploadOnNewFile;      // 下載後自動上傳

@@ -63,7 +63,7 @@
 - 長按 → 多選 → 底部「全選／取消／刪除(N)」批次刪除（確認對話框、背景執行、進度 toast）
 - 點擊 → `IGPSAlbumPagerViewController`
 - 縮圖：`UIImage` 全解碼後重繪 + `NSCache`（無磁碟快取、無 ImageIO）
-- 目錄：`Documents/<folderName>[/yyyy-MM]`，`folderName` 預設「IG下載」
+- 目錄：`Documents/<folderName>[/yyyy-MM]`，`folderName` 預設「XP下載」
 - `scanAllFolders` 可掃 Documents 全域；`IGPSAlbumMigrateLegacyFolder()` 一次性搬移舊 `IGPrivateSpace/Images`
 - 導航欄隱藏（相簿自繪頂部列）
 

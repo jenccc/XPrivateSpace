@@ -49,7 +49,7 @@ static NSString *IGPSDefaultsString(NSString *key, NSString *fallback) {
     self = [super init];
     if (self) {
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-        _folderName = IGPSDefaultsString(kIGPSFolderNameKey, @"IG下載");
+        _folderName = IGPSDefaultsString(kIGPSFolderNameKey, @"XP下載");
         _autoMonthFolder = [defaults boolForKey:kIGPSAutoMonthKey];
         _scanAllFolders = [defaults boolForKey:kIGPSScanAllKey];
         _autoUploadMode = [defaults objectForKey:kIGPSAutoUploadModeKey] != nil
@@ -132,7 +132,7 @@ NSString *IGPSImagesDirectory(void) {
         return nil;
     }
     IGPSSettings *settings = [IGPSSettings shared];
-    NSString *folder = settings.folderName.length > 0 ? settings.folderName : @"IG下載";
+    NSString *folder = settings.folderName.length > 0 ? settings.folderName : @"XP下載";
     NSString *directory = [[documents firstObject] stringByAppendingPathComponent:folder];
     if (settings.autoMonthFolder) {
         directory = [directory stringByAppendingPathComponent:[settings currentMonthFolderName]];
