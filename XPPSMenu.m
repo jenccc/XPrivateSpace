@@ -4,11 +4,14 @@
 //
 //  注意：本機編譯環境沒有 WebDAV 類的第三方庫，全部用 Foundation 的
 //  NSURLSession + 自備 Basic Auth 實作，只用 PUT / MKCOL / PROPFIND 三個方法。
+//  https 交給 NSURLSession；http 交給 XPPSHTTP（BSD socket 自行組 HTTP/1.1），
+//  因為主 App 的 ATS 只約束 URL Loading System，明文 http 在 NSURLSession 必被擋成 -1022。
 //
 
 #import "XPPSMenu.h"
 #import "XPPSAlbum.h"
 #import "XPPSRemoteAlbum.h"
+#import "XPPSHTTP.h"
 
 #pragma mark - 偏好設定鍵
 
@@ -565,7 +568,7 @@ static UITextField *XPPSMakeField(NSString *placeholder, BOOL secure) {
 - (void)ensureRemoteDirectory:(NSURL *)directory completion:(void (^)(void))completion {
     // 已存在時多數伺服器回 405，忽略即可
     NSMutableURLRequest *mkcol = XPPSRequest(directory, @"MKCOL");
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:mkcol
+    XPPSHTTPTask *task = [XPPSHTTPTask taskWithRequest:mkcol
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             if (completion) {
                 dispatch_async(dispatch_get_main_queue(), completion);
@@ -609,7 +612,7 @@ static UITextField *XPPSMakeField(NSString *placeholder, BOOL secure) {
     request.HTTPBody = payload;
 
     __weak typeof(self) weakSelf = self;
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
+    XPPSHTTPTask *task = [XPPSHTTPTask taskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]]
                 ? ((NSHTTPURLResponse *)response).statusCode : 0;
@@ -677,7 +680,7 @@ static UITextField *XPPSMakeField(NSString *placeholder, BOOL secure) {
 
     NSURL *base = [NSURL URLWithString:XPPSDefaultsString(kXPPSServerKey, @"")];
     __weak typeof(self) weakSelf = self;
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
+    XPPSHTTPTask *task = [XPPSHTTPTask taskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]]
                 ? ((NSHTTPURLResponse *)response).statusCode : 0;
@@ -748,7 +751,7 @@ static UITextField *XPPSMakeField(NSString *placeholder, BOOL secure) {
         return;
     }
     __weak typeof(self) weakSelf = self;
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:XPPSRequest(url, @"GET")
+    XPPSHTTPTask *task = [XPPSHTTPTask taskWithRequest:XPPSRequest(url, @"GET")
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             UIImage *image = data.length > 0 ? [UIImage imageWithData:data] : nil;
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -904,7 +907,7 @@ void XPPSUploadAllLocalFilesToWebDAV(void (^completion)(NSString *summary)) {
     }
 
     NSMutableURLRequest *mkcol = XPPSRequest(directory, @"MKCOL");
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:mkcol
+    XPPSHTTPTask *task = [XPPSHTTPTask taskWithRequest:mkcol
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             XPPSFetchRemoteFileInfo(^(NSDictionary<NSString *, NSNumber *> *remoteInfo, NSString *errorMessage) {
                 if (errorMessage.length > 0) {
@@ -1026,7 +1029,7 @@ static void XPPSDeleteRemoteQueue(NSArray<NSString *> *names,
     }
 
     NSMutableURLRequest *request = XPPSRequest(url, @"DELETE");
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
+    XPPSHTTPTask *task = [XPPSHTTPTask taskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             NSInteger code = [response isKindOfClass:[NSHTTPURLResponse class]]
                 ? ((NSHTTPURLResponse *)response).statusCode : 0;
@@ -1127,7 +1130,7 @@ void XPPSFetchRemoteFileInfo(void (^completion)(NSDictionary<NSString *, NSNumbe
                       "<d:propfind xmlns:d=\"DAV:\"><d:prop><d:getcontentlength/><d:resourcetype/></d:prop></d:propfind>";
     request.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
 
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
+    XPPSHTTPTask *task = [XPPSHTTPTask taskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]]
                 ? ((NSHTTPURLResponse *)response).statusCode : 0;
@@ -1213,7 +1216,7 @@ void XPPSFetchRemoteFileNames(void (^completion)(NSSet<NSString *> *names, NSStr
                       "<d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>";
     request.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
 
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
+    XPPSHTTPTask *task = [XPPSHTTPTask taskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             NSString *failure = nil;
             NSMutableSet<NSString *> *names = [NSMutableSet set];
@@ -1307,12 +1310,12 @@ void XPPSUploadFileToWebDAV(NSString *fileName, void (^completion)(BOOL success,
 
     // 先確保目錄存在（已存在時多數伺服器回 405，忽略）
     NSMutableURLRequest *mkcol = XPPSRequest(directory, @"MKCOL");
-    NSURLSessionDataTask *mkcolTask = [[NSURLSession sharedSession] dataTaskWithRequest:mkcol
+    XPPSHTTPTask *mkcolTask = [XPPSHTTPTask taskWithRequest:mkcol
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             NSMutableURLRequest *request = XPPSRequest(target, @"PUT");
             [request setValue:@"application/octet-stream" forHTTPHeaderField:@"Content-Type"];
             request.HTTPBody = payload;
-            NSURLSessionDataTask *putTask = [[NSURLSession sharedSession] dataTaskWithRequest:request
+            XPPSHTTPTask *putTask = [XPPSHTTPTask taskWithRequest:request
                 completionHandler:^(NSData *putData, NSURLResponse *putResponse, NSError *putError) {
                     NSInteger status = [putResponse isKindOfClass:[NSHTTPURLResponse class]]
                         ? ((NSHTTPURLResponse *)putResponse).statusCode : 0;

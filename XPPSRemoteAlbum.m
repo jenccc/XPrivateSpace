@@ -8,6 +8,7 @@
 
 #import "XPPSRemoteAlbum.h"
 #import "XPPSMenu.h"
+#import "XPPSHTTP.h"
 #import "XPPSWrapPager.h"
 #import "XPPSAlbumPager.h"
 
@@ -390,7 +391,7 @@ static NSString *XPPSRemoteMonthFromName(NSString *name) {
     request.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
 
     __weak typeof(self) weakSelf = self;
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
+    XPPSHTTPTask *task = [XPPSHTTPTask taskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             NSMutableArray<XPPSRemoteItem *> *items = [NSMutableArray array];
             NSString *failure = nil;
@@ -625,7 +626,7 @@ static NSString *XPPSRemoteMonthFromName(NSString *name) {
     if (auth.length > 0) {
         [request setValue:auth forHTTPHeaderField:@"Authorization"];
     }
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
+    XPPSHTTPTask *task = [XPPSHTTPTask taskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             if (completion) {
                 completion(error ? nil : data);
@@ -881,7 +882,7 @@ static NSString *XPPSRemoteMonthFromName(NSString *name) {
                             (unsigned long)(index + 1), (unsigned long)names.count];
 
     __weak typeof(self) weakSelf = self;
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
+    XPPSHTTPTask *task = [XPPSHTTPTask taskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             NSInteger code = [response isKindOfClass:[NSHTTPURLResponse class]]
                 ? ((NSHTTPURLResponse *)response).statusCode : 0;
