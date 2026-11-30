@@ -763,6 +763,9 @@ static UIViewController *XPPSTopVisibleController(void) {
 @property (nonatomic, copy) NSString *userAgent;
 @property (nonatomic, strong) UIWindow *privacyWindow;
 @property (nonatomic, copy) NSString *lastURLString;
+// 影片背景下載：背景任務斷言 + 進行中的數量
+@property (nonatomic, assign) NSInteger videoDownloadCount;
+@property (nonatomic, assign) UIBackgroundTaskIdentifier videoDownloadTask;
 @property (nonatomic, assign) NSTimeInterval lastURLTime;
 @property (nonatomic, copy) void (^onClose)(void);
 @property (nonatomic, assign) NSUInteger loadRetryCount;
@@ -1432,6 +1435,43 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
     [self downloadImageFromURLString:(NSString *)urlString kind:kindValue];
 }
 
+#pragma mark 影片背景下載
+
+// 影片下載（含 HLS 分片）用背景任務断言撐住：App 退到背景後系統還會給一段時間繼續下載
+- (void)beginVideoBackgroundDownload {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self.videoDownloadCount += 1;
+        if (self.videoDownloadTask != UIBackgroundTaskInvalid) {
+            return;
+        }
+        __weak typeof(self) weakSelf = self;
+        self.videoDownloadTask =
+            [[UIApplication sharedApplication] beginBackgroundTaskWithName:@"XPPSVideoDownload"
+                                                         expirationHandler:^{
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (weakSelf.videoDownloadTask != UIBackgroundTaskInvalid) {
+                    [[UIApplication sharedApplication] endBackgroundTask:weakSelf.videoDownloadTask];
+                    weakSelf.videoDownloadTask = UIBackgroundTaskInvalid;
+                }
+                weakSelf.videoDownloadCount = 0;
+            });
+        }];
+    });
+}
+
+- (void)endVideoBackgroundDownload {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.videoDownloadCount > 0) {
+            self.videoDownloadCount -= 1;
+        }
+        if (self.videoDownloadCount > 0 || self.videoDownloadTask == UIBackgroundTaskInvalid) {
+            return;
+        }
+        [[UIApplication sharedApplication] endBackgroundTask:self.videoDownloadTask];
+        self.videoDownloadTask = UIBackgroundTaskInvalid;
+    });
+}
+
 - (void)downloadImageFromURLString:(NSString *)urlString kind:(NSString *)kind {
     // JS 路徑與原生手勢都會觸發，3 秒內同一媒體只處理一次
     BOOL isVideo = [kind isEqualToString:@"video"];
@@ -1464,12 +1504,18 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
         [request setValue:self.userAgent forHTTPHeaderField:@"User-Agent"];
     }
 
+    if (isVideo) {
+        [self beginVideoBackgroundDownload];
+    }
     [self flash:@"下載中…"];
     __weak typeof(self) weakSelf = self;
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             if (error || data.length == 0) {
                 NSString *reason = error.localizedDescription ?: @"回應為空";
+                if (isVideo) {
+                    [weakSelf endVideoBackgroundDownload];
+                }
                 dispatch_async(dispatch_get_main_queue(), ^{
                     [weakSelf flash:[NSString stringWithFormat:@"下載失敗：%@", reason]];
                 });
@@ -1477,6 +1523,9 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
             }
             NSString *path = [weakSelf saveImageData:data url:url response:response kind:kind];
             if (path.length == 0) {
+                if (isVideo) {
+                    [weakSelf endVideoBackgroundDownload];
+                }
                 dispatch_async(dispatch_get_main_queue(), ^{
                     [weakSelf flash:@"下載完成但寫入檔案失敗"];
                 });
@@ -1498,6 +1547,9 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
                         : [NSString stringWithFormat:@"自動上傳失敗：%@", message ?: @"未知錯誤"])];
                 });
             }
+            if (isVideo) {
+                [weakSelf endVideoBackgroundDownload];
+            }
         }];
     [task resume];
 }
@@ -1509,10 +1561,12 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
         [self flash:@"HLS 網址無效"];
         return;
     }
+    [self beginVideoBackgroundDownload];
     [self flash:@"解析 HLS 串流…"];
     __weak typeof(self) weakSelf = self;
     [weakSelf fetchHLSManifestAtURL:url depth:0 completion:^(NSArray<NSURL *> *segments, NSError *error) {
         if (error || segments.count == 0) {
+            [weakSelf endVideoBackgroundDownload];
             dispatch_async(dispatch_get_main_queue(), ^{
                 [weakSelf flash:[NSString stringWithFormat:@"HLS 解析失敗：%@", error.localizedDescription ?: @"無可用分片"]];
             });
@@ -1626,6 +1680,7 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
     __weak typeof(self) weakSelf = self;
     [weakSelf appendHLSSegmentAtIndex:0 segments:segments buffer:buffer completion:^(NSError *error) {
         if (error) {
+            [weakSelf endVideoBackgroundDownload];
             dispatch_async(dispatch_get_main_queue(), ^{
                 [weakSelf flash:[NSString stringWithFormat:@"影片下載失敗：%@", error.localizedDescription ?: @"未知錯誤"]];
             });
@@ -1634,6 +1689,7 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
         NSString *extension = segments.firstObject.pathExtension.lowercaseString;
         NSString *directory = XPPSImagesDirectory();
         if (directory.length == 0) {
+            [weakSelf endVideoBackgroundDownload];
             dispatch_async(dispatch_get_main_queue(), ^{
                 [weakSelf flash:@"寫入目錄不可用"];
             });
@@ -1645,6 +1701,8 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
 
 // 合併完成後：寫臨時檔 → AVAssetExportSession 重封裝成 .mp4；失敗則退回原始格式
 - (void)finalizeHLSToMP4:(NSData *)buffer directory:(NSString *)directory sourceExtension:(NSString *)sourceExtension {
+    // 分片已全部到齊：後面只是本機寫檔與重封裝，可以收掉背景任務斷言
+    [self endVideoBackgroundDownload];
     __weak typeof(self) weakSelf = self;
     NSString *baseName = [NSString stringWithFormat:@"%.0f-%08x",
                           [[NSDate date] timeIntervalSince1970], arc4random()];
