@@ -75,6 +75,11 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 @property (nonatomic, strong) UIButton *orderButton;
 // 幻燈片／間隔／順序的懸浮膠囊
 @property (nonatomic, strong) UIView *slideDock;
+// 索引數字：圖片頁在左下、影片頁在右上
+@property (nonatomic, strong) NSLayoutConstraint *indexLeadingConstraint;
+@property (nonatomic, strong) NSLayoutConstraint *indexBottomConstraint;
+@property (nonatomic, strong) NSLayoutConstraint *indexTrailingConstraint;
+@property (nonatomic, strong) NSLayoutConstraint *indexTopConstraint;
 @property (nonatomic, assign) NSTimeInterval slideshowInterval;
 @property (nonatomic, assign) BOOL randomOrder;
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *playedIndexes;
@@ -217,6 +222,12 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     videoBarWidth.priority = UILayoutPriorityDefaultHigh;
     videoBarWidth.active = YES;
 
+    // 索引數字兩套位置：左下（圖片頁）／右上（影片頁），切頁時互換
+    self.indexLeadingConstraint = [indexLabel.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0];
+    self.indexBottomConstraint = [indexLabel.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-30.0];
+    self.indexTrailingConstraint = [indexLabel.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16.0];
+    self.indexTopConstraint = [indexLabel.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8.0];
+
     [NSLayoutConstraint activateConstraints:@[
         [scroll.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
@@ -226,8 +237,8 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         [close.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0],
         [close.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8.0],
 
-        [indexLabel.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0],
-        [indexLabel.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-30.0],
+        self.indexLeadingConstraint,
+        self.indexBottomConstraint,
         [indexLabel.widthAnchor constraintEqualToConstant:76.0],
         [indexLabel.heightAnchor constraintEqualToConstant:24.0],
 
@@ -254,7 +265,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         [self.videoBar.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [self.videoBar.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:12.0],
         [self.videoBar.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-12.0],
-        [self.videoBar.bottomAnchor constraintEqualToAnchor:indexLabel.topAnchor constant:-14.0],
+        [self.videoBar.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-68.0],
         [self.videoBar.heightAnchor constraintEqualToConstant:44.0],
 
         [self.playPauseButton.leadingAnchor constraintEqualToAnchor:self.videoBar.leadingAnchor constant:4.0],
@@ -803,6 +814,18 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     self.intervalButton.hidden = isVideo;
     self.orderButton.hidden = isVideo;
     self.slideDock.hidden = isVideo;
+    // 影片頁：數量從左下換到右上（圖片頁維持左下）
+    if (isVideo) {
+        self.indexLeadingConstraint.active = NO;
+        self.indexBottomConstraint.active = NO;
+        self.indexTrailingConstraint.active = YES;
+        self.indexTopConstraint.active = YES;
+    } else {
+        self.indexTrailingConstraint.active = NO;
+        self.indexTopConstraint.active = NO;
+        self.indexLeadingConstraint.active = YES;
+        self.indexBottomConstraint.active = YES;
+    }
     if (isVideo && self.slideshowActive) {
         [self stopSlideshow];
     }
