@@ -2,18 +2,18 @@
 //
 // 設計要點：
 // 1) WKWebView 使用 nonPersistentDataStore：cookie／cache／localStorage 只存在記憶體，
-//    關閉私密空間即失效，不與 Safari 或宿主 App 自身的 IG 登入狀態共用。
+//    關閉私密空間即失效，不與 Safari 或宿主 App 自身的 X 登入狀態共用。
 // 2) 入口為「三指長按」，手勢設 cancelsTouchesInView=NO，盡量不吃掉宿主原有觸控。
 //    不假設宿主是哪個 App：任何 bundle 注入都能開啟；無 UIKit 的進程自動跳過。
 // 4) 私密空間內長按圖片 → JS 把圖片 URL 傳回原生下載，寫入本 App 容器的
-//    Documents/IGPrivateSpace/Images，不寫入系統相簿。
+//    Documents/XPPrivateSpace/Images，不寫入系統相簿。
 // 3) 首次進入設定至少 4 位數字密碼，只存 SHA-256 摘要於宿主 App 的 NSUserDefaults。
 //    限制：這是 UI 層門檻，不是加密保護；能讀取該 App 偏好檔的人仍可清除。
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
-#import "IGPSMenu.h"
+#import "XPPSMenu.h"
 // 本機 SDK（16.4／26.0）既沒有 WebKit 標頭，也沒有 WebKit.tbd 存根，
 // 無法在連結期引用 WKWebView 系列類別。這裡只宣告「角色協議」，真正的類別在
 // 執行時以 NSClassFromString 取得；宿主程序若沒載入 WebKit，就退回顯示提示、不崩潰。
@@ -32,11 +32,11 @@
     forNavigationAction:(id)navigationAction windowFeatures:(id)windowFeatures;
 @end
 
-@protocol IGPSNavigationAction <NSObject>
+@protocol XPPSNavigationAction <NSObject>
 @property (nonatomic, readonly) NSURLRequest *request;
 @end
 
-@protocol IGPSDataStore <NSObject>
+@protocol XPPSDataStore <NSObject>
 - (void)removeDataOfTypes:(NSSet *)dataTypes
             modifiedSince:(NSDate *)date
         completionHandler:(void (^)(void))completionHandler;
@@ -46,28 +46,28 @@
 - (void)userContentController:(id)userContentController didReceiveScriptMessage:(id)message;
 @end
 
-@protocol IGPSUserContentController <NSObject>
+@protocol XPPSUserContentController <NSObject>
 - (void)addUserScript:(id)userScript;
 // 圖片下載 channel：JS 傳回圖片 URL，原生負責下載與落盤
 - (void)addScriptMessageHandler:(id)handler name:(NSString *)name;
 - (void)removeScriptMessageHandlerForName:(NSString *)name;
 @end
 
-@protocol IGPSConfiguration <NSObject>
+@protocol XPPSConfiguration <NSObject>
 - (instancetype)init;
 @property (nonatomic, assign) id websiteDataStore;
-@property (nonatomic, assign) id<IGPSUserContentController> userContentController;
+@property (nonatomic, assign) id<XPPSUserContentController> userContentController;
 @property (nonatomic, assign) BOOL allowsInlineMediaPlayback;
 @property (nonatomic, assign) NSUInteger mediaTypesRequiringUserActionForPlayback;
 @end
 
 // WKWebView 的替身宣告：僅供型別檢查，物件在執行時由 NSClassFromString 建立，
 // 因此不需要 WebKit 的連結期符號。
-@interface IGPSWebViewStub : UIView
+@interface XPPSWebViewStub : UIView
 - (instancetype)initWithFrame:(CGRect)frame configuration:(id)configuration;
 @property (nonatomic, assign) id<WKNavigationDelegate> navigationDelegate;
 @property (nonatomic, assign) id<WKUIDelegate> UIDelegate;
-@property (nonatomic, readonly) id<IGPSConfiguration> configuration;
+@property (nonatomic, readonly) id<XPPSConfiguration> configuration;
 @property (nonatomic, assign) BOOL allowsBackForwardNavigationGestures;
 @property (nonatomic, assign) BOOL allowsLinkPreview;
 @property (nonatomic, copy) NSString *customUserAgent;
@@ -80,117 +80,117 @@
          completionHandler:(void (^)(id result, NSError *error))completionHandler;
 @end
 
-@protocol IGPSAllocator <NSObject>
+@protocol XPPSAllocator <NSObject>
 + (instancetype)alloc;
 @end
 
-@protocol IGPSDataStoreClass <NSObject>
+@protocol XPPSDataStoreClass <NSObject>
 + (id)nonPersistentDataStore;
 + (id)defaultDataStore;
 + (NSSet *)allWebsiteDataTypes;
 @end
 
-@protocol IGPSUserScript <NSObject>
+@protocol XPPSUserScript <NSObject>
 - (instancetype)initWithSource:(NSString *)source
                  injectionTime:(NSInteger)injectionTime
              forMainFrameOnly:(BOOL)forMainFrameOnly;
 @end
 
-static id IGPSAllocate(NSString *className) {
+static id XPPSAllocate(NSString *className) {
     Class cls = NSClassFromString(className);
     if (!cls) {
         return nil;
     }
-    return [(id<IGPSAllocator>)cls alloc];
+    return [(id<XPPSAllocator>)cls alloc];
 }
 
-static id<IGPSConfiguration> IGPSNewConfiguration(void) {
-    id object = IGPSAllocate(@"WKWebViewConfiguration");
+static id<XPPSConfiguration> XPPSNewConfiguration(void) {
+    id object = XPPSAllocate(@"WKWebViewConfiguration");
     if (!object) {
         return nil;
     }
-    return [(id<IGPSConfiguration>)object init];
+    return [(id<XPPSConfiguration>)object init];
 }
 
-static IGPSWebViewStub *IGPSNewWebView(CGRect frame, id<IGPSConfiguration> configuration) {
-    id object = IGPSAllocate(@"WKWebView");
+static XPPSWebViewStub *XPPSNewWebView(CGRect frame, id<XPPSConfiguration> configuration) {
+    id object = XPPSAllocate(@"WKWebView");
     if (!object) {
         return nil;
     }
-    return [(IGPSWebViewStub *)object initWithFrame:frame configuration:configuration];
+    return [(XPPSWebViewStub *)object initWithFrame:frame configuration:configuration];
 }
 
-static id<IGPSUserScript> IGPSNewUserScript(NSString *source) {
-    id object = IGPSAllocate(@"WKUserScript");
+static id<XPPSUserScript> XPPSNewUserScript(NSString *source) {
+    id object = XPPSAllocate(@"WKUserScript");
     if (!object) {
         return nil;
     }
     // injectionTime = 1 即 WKUserScriptInjectionTimeAtDocumentEnd
-    return [(id<IGPSUserScript>)object initWithSource:source injectionTime:1 forMainFrameOnly:YES];
+    return [(id<XPPSUserScript>)object initWithSource:source injectionTime:1 forMainFrameOnly:YES];
 }
 
-static id<IGPSUserScript> IGPSNewUserScriptAtStart(NSString *source) {
-    id object = IGPSAllocate(@"WKUserScript");
+static id<XPPSUserScript> XPPSNewUserScriptAtStart(NSString *source) {
+    id object = XPPSAllocate(@"WKUserScript");
     if (!object) {
         return nil;
     }
     // injectionTime = 0 即 WKUserScriptInjectionTimeAtDocumentStart
-    return [(id<IGPSUserScript>)object initWithSource:source injectionTime:0 forMainFrameOnly:NO];
+    return [(id<XPPSUserScript>)object initWithSource:source injectionTime:0 forMainFrameOnly:NO];
 }
 
-static id<IGPSDataStore> IGPSNonPersistentDataStore(void) {
+static id<XPPSDataStore> XPPSNonPersistentDataStore(void) {
     Class cls = NSClassFromString(@"WKWebsiteDataStore");
     if (!cls) {
         return nil;
     }
-    return [(id<IGPSDataStoreClass>)cls nonPersistentDataStore];
+    return [(id<XPPSDataStoreClass>)cls nonPersistentDataStore];
 }
 
 // 持久化資料儲存：cookie／登入狀態會寫入 App 容器，跨啟動保留
-static id<IGPSDataStore> IGPSPersistentDataStore(void) {
+static id<XPPSDataStore> XPPersistentDataStore(void) {
     Class cls = NSClassFromString(@"WKWebsiteDataStore");
     if (!cls) {
         return nil;
     }
-    id store = [(id<IGPSDataStoreClass>)cls defaultDataStore];
+    id store = [(id<XPPSDataStoreClass>)cls defaultDataStore];
     if (store) {
         return store;
     }
-    return [(id<IGPSDataStoreClass>)cls nonPersistentDataStore];
+    return [(id<XPPSDataStoreClass>)cls nonPersistentDataStore];
 }
 
-static NSSet *IGPSAllWebsiteDataTypes(void) {
+static NSSet *XPPSAllWebsiteDataTypes(void) {
     Class cls = NSClassFromString(@"WKWebsiteDataStore");
     if (!cls) {
         return nil;
     }
-    return [(id<IGPSDataStoreClass>)cls allWebsiteDataTypes];
+    return [(id<XPPSDataStoreClass>)cls allWebsiteDataTypes];
 }
 #import <CommonCrypto/CommonDigest.h>
 
 #pragma mark - 常量與工具函式
 
-static NSString *const kIGPSHashKey = @"IGPS.passcodeHash";
-static NSString *const kIGPSPatternHashKey = @"IGPS.patternHash";
-static NSString *const kIGPSUnlockModeKey = @"IGPS.unlockMode";
-static NSString *const kIGPSTemporaryStoreKey = @"IGPS.temporaryStore";
-static NSString *const kIGPSSalt = @"IGPrivateSpace::v1";
-static NSString *const kIGPSHomeURL = @"https://x.com/";
-static const NSUInteger kIGPSMinDigits = 4;
+static NSString *const kXPPSHashKey = @"XPPS.passcodeHash";
+static NSString *const kXPPSPatternHashKey = @"XPPS.patternHash";
+static NSString *const kXPPSUnlockModeKey = @"XPPS.unlockMode";
+static NSString *const kXPPSTemporaryStoreKey = @"XPPS.temporaryStore";
+static NSString *const kXPPSSalt = @"XPPrivateSpace::v1";
+static NSString *const kXPPSHomeURL = @"https://x.com/";
+static const NSUInteger kXPPSMinDigits = 4;
 
 // 只注入到私密空間的 WebView，不影響系統其他網頁。
 // 要改造 X 頁面時把邏輯寫在裡面；不要依賴隨機化的 class 名稱，優先用
 // aria-label／role／data-testid／文字內容定位元素。
-static NSString *const kIGPSUserScript =
+static NSString *const kXPPSUserScript =
     @"(function(){"
-     "  if (window.__IGPS_ARMED) { return 'armed'; }"
-     "  window.__IGPS_ARMED = true;"
-     "  window.__IGPS_M3U8_URLS = window.__IGPS_M3U8_URLS || [];"
+     "  if (window.__XPPS_ARMED) { return 'armed'; }"
+     "  window.__XPPS_ARMED = true;"
+     "  window.__XPPS_M3U8_URLS = window.__XPPS_M3U8_URLS || [];"
      "  (function(){"
      "    var _f = window.fetch;"
-     "    if (_f) { window.fetch = function(){ try { var u = (arguments[0] && arguments[0].url) ? arguments[0].url : arguments[0]; if (typeof u === 'string' && u.indexOf('.m3u8') !== -1) { window.__IGPS_M3U8_URLS.push(u); } } catch (e) {} return _f.apply(this, arguments); }; }"
+     "    if (_f) { window.fetch = function(){ try { var u = (arguments[0] && arguments[0].url) ? arguments[0].url : arguments[0]; if (typeof u === 'string' && u.indexOf('.m3u8') !== -1) { window.__XPPS_M3U8_URLS.push(u); } } catch (e) {} return _f.apply(this, arguments); }; }"
      "    var _o = XMLHttpRequest.prototype.open;"
-     "    XMLHttpRequest.prototype.open = function(m, url){ try { if (typeof url === 'string' && url.indexOf('.m3u8') !== -1) { window.__IGPS_M3U8_URLS.push(url); } } catch (e) {} return _o.apply(this, arguments); };"
+     "    XMLHttpRequest.prototype.open = function(m, url){ try { if (typeof url === 'string' && url.indexOf('.m3u8') !== -1) { window.__XPPS_M3U8_URLS.push(url); } } catch (e) {} return _o.apply(this, arguments); };"
      "  })();"
      "  var s = document.createElement('style');"
      "  s.textContent = 'html{-webkit-touch-callout:none;}';"
@@ -208,15 +208,15 @@ static NSString *const kIGPSUserScript =
      "  function urlOf(el){"
      "    var isVideo = el.tagName === 'VIDEO';"
      "    if (el.currentSrc) {"
-     "      if (isVideo && el.currentSrc.indexOf('blob:') === 0 && window.__IGPS_M3U8_URLS && window.__IGPS_M3U8_URLS.length) {"
-     "        return window.__IGPS_M3U8_URLS[window.__IGPS_M3U8_URLS.length - 1];"
+     "      if (isVideo && el.currentSrc.indexOf('blob:') === 0 && window.__XPPS_M3U8_URLS && window.__XPPS_M3U8_URLS.length) {"
+     "        return window.__XPPS_M3U8_URLS[window.__XPPS_M3U8_URLS.length - 1];"
      "      }"
      "      return el.currentSrc;"
      "    }"
      "    var src = el.getAttribute('src');"
      "    if (src) {"
-     "      if (isVideo && src.indexOf('blob:') === 0 && window.__IGPS_M3U8_URLS && window.__IGPS_M3U8_URLS.length) {"
-     "        return window.__IGPS_M3U8_URLS[window.__IGPS_M3U8_URLS.length - 1];"
+     "      if (isVideo && src.indexOf('blob:') === 0 && window.__XPPS_M3U8_URLS && window.__XPPS_M3U8_URLS.length) {"
+     "        return window.__XPPS_M3U8_URLS[window.__XPPS_M3U8_URLS.length - 1];"
      "      }"
      "      return src;"
      "    }"
@@ -238,8 +238,8 @@ static NSString *const kIGPSUserScript =
      "  }"
      "  function send(url, kind){"
      "    if (!url) { return; }"
-     "    try { window.webkit.messageHandlers.igpsDownload.postMessage({ url: url, kind: kind || 'image' }); }"
-     "    catch (err) { window.__IGPS_ERROR = String(err); }"
+     "    try { window.webkit.messageHandlers.xppsDownload.postMessage({ url: url, kind: kind || 'image' }); }"
+     "    catch (err) { window.__XPPS_ERROR = String(err); }"
      "  }"
      "  function start(e){"
      "    clearLP();"
@@ -270,21 +270,21 @@ static NSString *const kIGPSUserScript =
      "  return 'armed';"
      "})();";
 
-// 參考 IGWebViewPool 的 makeImageNoCalloutScript：提早用 CSS 壓掉圖片／影片的原生
+// 參考 WebViewPool 的 makeImageNoCalloutScript：提早用 CSS 壓掉圖片／影片的原生
 // 長按藍框、選取與拖曳，避免 WebKit 自己的選單搶走手勢。
-static NSString *const kIGPSMediaQuietScript =
+static NSString *const kXPPSMediaQuietScript =
     @"(function(){"
-     "  window.__IGPS_JSErrors = window.__IGPS_JSErrors || [];"
+     "  window.__XPPS_JSErrors = window.__XPPS_JSErrors || [];"
      "  window.addEventListener('error', function(e){"
      "    var m = String((e&&e.message)||(e&&e.error)||'err').slice(0,200);"
      "    var f = (e&&e.filename) ? String(e.filename).slice(-110) : '?';"
      "    var ln = (e&&e.lineno) ? e.lineno : 0;"
      "    var cn = (e&&e.colno) ? e.colno : 0;"
-     "    window.__IGPS_JSErrors.push(m + ' @' + f + ':' + ln + ':' + cn);"
+     "    window.__XPPS_JSErrors.push(m + ' @' + f + ':' + ln + ':' + cn);"
      "  }, true);"
-     "  window.addEventListener('unhandledrejection', function(e){ window.__IGPS_JSErrors.push('reject:'+String((e&&e.reason)||'?').slice(0,200)); }, true);"
+     "  window.addEventListener('unhandledrejection', function(e){ window.__XPPS_JSErrors.push('reject:'+String((e&&e.reason)||'?').slice(0,200)); }, true);"
      "  var style = document.createElement('style');"
-     "  style.setAttribute('data-igps-media', '1');"
+     "  style.setAttribute('data-xpps-media', '1');"
      "  style.textContent = '*'"
      "  + '{-webkit-tap-highlight-color:transparent !important;}'"
      "  + 'img,video,picture,svg,a img{-webkit-touch-callout:none !important;'"
@@ -314,8 +314,8 @@ static NSString *const kIGPSMediaQuietScript =
      "  }, { passive: true, capture: true });"
      "})();";
 
-static NSString *IGPSHashText(NSString *text) {
-    NSString *salted = [kIGPSSalt stringByAppendingString:(text ?: @"")];
+static NSString *XPPSHashText(NSString *text) {
+    NSString *salted = [kXPPSSalt stringByAppendingString:(text ?: @"")];
     NSData *data = [salted dataUsingEncoding:NSUTF8StringEncoding];
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
@@ -328,15 +328,15 @@ static NSString *IGPSHashText(NSString *text) {
 
 // 通用注入保護：若過濾器把本 dylib 載入 daemon／XPC 服務等非 UI 進程，
 // 這些進程沒有 UIApplication，直接判定不支援，不註冊手勢也不碰視窗。
-static BOOL IGPSCanHostPrivateSpace(void) {
+static BOOL XPPSCanHostPrivateSpace(void) {
     if (!NSClassFromString(@"UIApplication")) {
         return NO;
     }
     return [UIApplication sharedApplication] != nil;
 }
 
-static UIWindow *IGPSKeyWindow(void) {
-    if (!IGPSCanHostPrivateSpace()) {
+static UIWindow *XPPSKeyWindow(void) {
+    if (!XPPSCanHostPrivateSpace()) {
         return nil;
     }
     NSArray<UIWindow *> *windows = [UIApplication sharedApplication].windows;
@@ -348,8 +348,8 @@ static UIWindow *IGPSKeyWindow(void) {
     return windows.firstObject;
 }
 
-static UIViewController *IGPSTopVisibleController(void) {
-    UIWindow *window = IGPSKeyWindow();
+static UIViewController *XPPSTopVisibleController(void) {
+    UIWindow *window = XPPSKeyWindow();
     UIViewController *controller = window.rootViewController;
     if (!controller) {
         return nil;
@@ -364,12 +364,12 @@ static UIViewController *IGPSTopVisibleController(void) {
 
 #pragma mark - 9 宮格手勢
 
-@interface IGPSPatternLockView : UIView
+@interface XPPSPatternLockView : UIView
 @property (nonatomic, copy) void (^onComplete)(NSString *sequence);
 - (void)resetPattern;
 @end
 
-@implementation IGPSPatternLockView {
+@implementation XPPSPatternLockView {
     NSMutableArray<NSNumber *> *_picked;
     CAShapeLayer *_lineLayer;
 }
@@ -479,17 +479,17 @@ static UIViewController *IGPSTopVisibleController(void) {
 
 @end
 
-@interface IGPSLockViewController : UIViewController <UITextFieldDelegate>
+@interface XPPSLockViewController : UIViewController <UITextFieldDelegate>
 @property (nonatomic, copy) void (^onUnlock)(void);
 @property (nonatomic, strong) UITextField *passField;
 @property (nonatomic, strong) UILabel *tipLabel;
-@property (nonatomic, strong) IGPSPatternLockView *patternView;
+@property (nonatomic, strong) XPPSPatternLockView *patternView;
 @property (nonatomic, strong) UILabel *patternHintLabel;
 @property (nonatomic, strong) UIButton *enterButton;
 @property (nonatomic, copy) NSString *pendingPattern;
 @end
 
-@implementation IGPSLockViewController
+@implementation XPPSLockViewController
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -575,7 +575,7 @@ static UIViewController *IGPSTopVisibleController(void) {
     ]];
 
     // 9 宮格手勢解鎖（與數字密碼並存）
-    IGPSPatternLockView *pattern = [[IGPSPatternLockView alloc] initWithFrame:CGRectZero];
+    XPPSPatternLockView *pattern = [[XPPSPatternLockView alloc] initWithFrame:CGRectZero];
     pattern.translatesAutoresizingMaskIntoConstraints = NO;
     __weak typeof(self) weakSelf = self;
     pattern.onComplete = ^(NSString *sequence) {
@@ -610,9 +610,9 @@ static UIViewController *IGPSTopVisibleController(void) {
 
 - (void)applyUnlockMode {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSNumber *modeValue = [defaults objectForKey:kIGPSUnlockModeKey];
-    BOOL hasPasscode = ([defaults stringForKey:kIGPSHashKey].length > 0);
-    BOOL hasPattern = ([defaults stringForKey:kIGPSPatternHashKey].length > 0);
+    NSNumber *modeValue = [defaults objectForKey:kXPPSUnlockModeKey];
+    BOOL hasPasscode = ([defaults stringForKey:kXPPSHashKey].length > 0);
+    BOOL hasPattern = ([defaults stringForKey:kXPPSPatternHashKey].length > 0);
     NSInteger mode = modeValue.integerValue;
     BOOL modeKnown = (modeValue != nil);
 
@@ -656,26 +656,26 @@ static UIViewController *IGPSTopVisibleController(void) {
 
 - (void)submitTapped {
     NSString *text = self.passField.text ?: @"";
-    if (text.length < kIGPSMinDigits) {
-        self.tipLabel.text = [NSString stringWithFormat:@"請輸入至少 %lu 位數字", (unsigned long)kIGPSMinDigits];
+    if (text.length < kXPPSMinDigits) {
+        self.tipLabel.text = [NSString stringWithFormat:@"請輸入至少 %lu 位數字", (unsigned long)kXPPSMinDigits];
         return;
     }
 
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSString *stored = [defaults stringForKey:kIGPSHashKey];
+    NSString *stored = [defaults stringForKey:kXPPSHashKey];
     if (stored.length == 0) {
         // 首次使用：設定密碼（二擇一：數字密碼）
-        [defaults setObject:IGPSHashText(text) forKey:kIGPSHashKey];
-        [defaults setObject:@(0) forKey:kIGPSUnlockModeKey];
-        [defaults removeObjectForKey:kIGPSPatternHashKey];
+        [defaults setObject:XPPSHashText(text) forKey:kXPPSHashKey];
+        [defaults setObject:@(0) forKey:kXPPSUnlockModeKey];
+        [defaults removeObjectForKey:kXPPSPatternHashKey];
         [defaults synchronize];
         self.tipLabel.text = @"";
         [self unlock];
         return;
     }
 
-    if ([stored isEqualToString:IGPSHashText(text)]) {
-        [defaults setObject:@(0) forKey:kIGPSUnlockModeKey];
+    if ([stored isEqualToString:XPPSHashText(text)]) {
+        [defaults setObject:@(0) forKey:kXPPSUnlockModeKey];
         [defaults synchronize];
         self.tipLabel.text = @"";
         [self unlock];
@@ -697,9 +697,9 @@ static UIViewController *IGPSTopVisibleController(void) {
         [self.patternView resetPattern];
         return;
     }
-    NSString *hashed = IGPSHashText([NSString stringWithFormat:@"pattern:%@", sequence]);
+    NSString *hashed = XPPSHashText([NSString stringWithFormat:@"pattern:%@", sequence]);
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSString *stored = [defaults stringForKey:kIGPSPatternHashKey];
+    NSString *stored = [defaults stringForKey:kXPPSPatternHashKey];
     if (stored.length == 0) {
         // 首次設定：必須畫兩次相同手勢才儲存
         if (self.pendingPattern.length == 0) {
@@ -709,9 +709,9 @@ static UIViewController *IGPSTopVisibleController(void) {
             return;
         }
         if ([self.pendingPattern isEqualToString:sequence]) {
-            [defaults setObject:hashed forKey:kIGPSPatternHashKey];
-            [defaults setObject:@(1) forKey:kIGPSUnlockModeKey];
-            [defaults removeObjectForKey:kIGPSHashKey];
+            [defaults setObject:hashed forKey:kXPPSPatternHashKey];
+            [defaults setObject:@(1) forKey:kXPPSUnlockModeKey];
+            [defaults removeObjectForKey:kXPPSHashKey];
             [defaults synchronize];
             self.pendingPattern = nil;
             self.tipLabel.text = @"";
@@ -725,7 +725,7 @@ static UIViewController *IGPSTopVisibleController(void) {
         return;
     }
     if ([stored isEqualToString:hashed]) {
-        [defaults setObject:@(1) forKey:kIGPSUnlockModeKey];
+        [defaults setObject:@(1) forKey:kXPPSUnlockModeKey];
         [defaults synchronize];
         self.tipLabel.text = @"";
         [self.patternView resetPattern];
@@ -754,10 +754,10 @@ static UIViewController *IGPSTopVisibleController(void) {
 
 @end
 
-#pragma mark - 私密空間（IG 網頁容器）
+#pragma mark - 私密空間（X 網頁容器）
 
-@interface IGPSWebViewController : UIViewController <WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UIGestureRecognizerDelegate>
-@property (nonatomic, strong) IGPSWebViewStub *webView;
+@interface XPPSWebViewController : UIViewController <WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UIGestureRecognizerDelegate>
+@property (nonatomic, strong) XPPSWebViewStub *webView;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) UILabel *toastLabel;
 @property (nonatomic, copy) NSString *userAgent;
@@ -772,7 +772,7 @@ static UIViewController *IGPSTopVisibleController(void) {
 @property (nonatomic, copy) NSString *lastNavError;
 @end
 
-@implementation IGPSWebViewController
+@implementation XPPSWebViewController
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -794,7 +794,7 @@ static UIViewController *IGPSTopVisibleController(void) {
                    name:UIApplicationDidBecomeActiveNotification
                  object:nil];
 
-    id<IGPSConfiguration> configuration = IGPSNewConfiguration();
+    id<XPPSConfiguration> configuration = XPPSNewConfiguration();
     // WKWebView 會複製 configuration：建立之後再設 websiteDataStore、加 userScript、
     // 註冊 message handler 全部無效（這就是長按下載完全沒反應的原因），
     // 所以要先把 configuration 設定完，再叫 initWithFrame:configuration:。
@@ -802,17 +802,17 @@ static UIViewController *IGPSTopVisibleController(void) {
         // 關鍵：非持久化資料儲存 → cookie／cache／localStorage 只在記憶體
         // 預設持久保存；可在右上選單切換為臨時工作階段
         NSUserDefaults *storeDefaults = [NSUserDefaults standardUserDefaults];
-        BOOL useTemporaryStore = [storeDefaults boolForKey:kIGPSTemporaryStoreKey];
-        configuration.websiteDataStore = useTemporaryStore ? IGPSNonPersistentDataStore() : IGPSPersistentDataStore();
+        BOOL useTemporaryStore = [storeDefaults boolForKey:kXPPSTemporaryStoreKey];
+        configuration.websiteDataStore = useTemporaryStore ? XPPSNonPersistentDataStore() : XPPersistentDataStore();
         configuration.allowsInlineMediaPlayback = YES;
         configuration.mediaTypesRequiringUserActionForPlayback = 0; // WKAudiovisualMediaTypeNone
-        // 圖片長按：JS 透過 igpsDownload channel 把圖片 URL 交回原生
-        [configuration.userContentController addScriptMessageHandler:self name:@"igpsDownload"];
-        [configuration.userContentController addUserScript:IGPSNewUserScript(kIGPSUserScript)];
+        // 圖片長按：JS 透過 xppsDownload channel 把圖片 URL 交回原生
+        [configuration.userContentController addScriptMessageHandler:self name:@"xppsDownload"];
+        [configuration.userContentController addUserScript:XPPSNewUserScript(kXPPSUserScript)];
         // document-start：先壓掉 WebKit 的原生長按選單，長按才轉得到我們的手勢
-        [configuration.userContentController addUserScript:IGPSNewUserScriptAtStart(kIGPSMediaQuietScript)];
+        [configuration.userContentController addUserScript:XPPSNewUserScriptAtStart(kXPPSMediaQuietScript)];
     }
-    IGPSWebViewStub *webView = configuration ? IGPSNewWebView(CGRectZero, configuration) : nil;
+    XPPSWebViewStub *webView = configuration ? XPPSNewWebView(CGRectZero, configuration) : nil;
     if (!webView) {
         // 宿主程序沒有載入 WebKit：顯示提示而不是崩潰
         UILabel *fallback = [[UILabel alloc] init];
@@ -839,7 +839,7 @@ static UIViewController *IGPSTopVisibleController(void) {
     [self.view addSubview:webView];
     self.webView = webView;
 
-    // 原生長按備援：不依賴 JS 事件有沒有被 IG 攔截
+    // 原生長按備援：不依賴 JS 事件有沒有被 X 攔截
     UILongPressGestureRecognizer *imagePress =
         [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleImageLongPress:)];
     imagePress.minimumPressDuration = 0.7;
@@ -853,7 +853,7 @@ static UIViewController *IGPSTopVisibleController(void) {
     webView.allowsLinkPreview = NO;
     [webView addGestureRecognizer:imagePress];
 
-    // 偵測/解析：兩指長按 → 顯示目前頁面內容診斷（空白頁定位用）
+    // 偵測／解析：兩指長按 → 顯示目前頁面內容診斷（空白頁定位用）
     UILongPressGestureRecognizer *diagPress =
         [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleDiagnosticLongPress:)];
     diagPress.minimumPressDuration = 0.8;
@@ -903,7 +903,7 @@ static UIViewController *IGPSTopVisibleController(void) {
         @"Mozilla/5.0 (iPhone; CPU iPhone OS %@ like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/%@ Mobile/15E148 Safari/604.1",
         osUnderscore, osVersion];
 
-    NSURL *url = [NSURL URLWithString:kIGPSHomeURL];
+    NSURL *url = [NSURL URLWithString:kXPPSHomeURL];
     if (url) {
         [webView loadRequest:[NSURLRequest requestWithURL:url]];
     }
@@ -953,9 +953,9 @@ static UIViewController *IGPSTopVisibleController(void) {
 
 - (void)menuTapped {
     __weak typeof(self) weakSelf = self;
-    IGPSPresentMenuFromWithSecurity(self, ^{
+    XPPSPresentMenuFromWithSecurity(self, ^{
         [weakSelf flash:@"開始增量上傳…"];
-        IGPSUploadAllLocalFilesToWebDAV(^(NSString *summary) {
+        XPPSUploadAllLocalFilesToWebDAV(^(NSString *summary) {
             [weakSelf flash:summary];
         });
     }, ^(BOOL remote) {
@@ -968,14 +968,14 @@ static UIViewController *IGPSTopVisibleController(void) {
             [weakSelf flash:summary];
         };
         if (remote) {
-            IGPSDeleteAllRemoteFilesFrom(weakSelf, progressBlock, doneBlock);
+            XPPSDeleteAllRemoteFilesFrom(weakSelf, progressBlock, doneBlock);
         } else {
-            IGPSDeleteAllLocalFilesFrom(weakSelf, progressBlock, doneBlock);
+            XPPSDeleteAllLocalFilesFrom(weakSelf, progressBlock, doneBlock);
         }
     }, ^{
         // 修改密碼／手勢（清除後下次進入重新設定）
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-        NSNumber *modeValue = [defaults objectForKey:kIGPSUnlockModeKey];
+        NSNumber *modeValue = [defaults objectForKey:kXPPSUnlockModeKey];
         NSString *modeText = @"目前未設定解鎖方式";
         if (modeValue != nil) {
             modeText = (modeValue.integerValue == 1) ? @"目前使用：手勢" : @"目前使用：數字密碼";
@@ -998,7 +998,7 @@ static UIViewController *IGPSTopVisibleController(void) {
             [setup addAction:[UIAlertAction actionWithTitle:@"儲存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *act) {
                 NSString *first = setup.textFields.firstObject.text ?: @"";
                 NSString *second = setup.textFields.lastObject.text ?: @"";
-                if (first.length < kIGPSMinDigits) {
+                if (first.length < kXPPSMinDigits) {
                     [weakSelf flash:@"密碼至少 4 位數字"];
                     return;
                 }
@@ -1006,9 +1006,9 @@ static UIViewController *IGPSTopVisibleController(void) {
                     [weakSelf flash:@"兩次輸入不一致"];
                     return;
                 }
-                [defaults setObject:IGPSHashText(first) forKey:kIGPSHashKey];
-                [defaults setObject:@(0) forKey:kIGPSUnlockModeKey];
-                [defaults removeObjectForKey:kIGPSPatternHashKey];
+                [defaults setObject:XPPSHashText(first) forKey:kXPPSHashKey];
+                [defaults setObject:@(0) forKey:kXPPSUnlockModeKey];
+                [defaults removeObjectForKey:kXPPSPatternHashKey];
                 [defaults synchronize];
                 [weakSelf flash:@"數字密碼已設定"];
             }]];
@@ -1016,25 +1016,25 @@ static UIViewController *IGPSTopVisibleController(void) {
             [weakSelf presentViewController:setup animated:YES completion:nil];
         }]];
         [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%@啟用手勢", (modeValue != nil && modeValue.integerValue == 1) ? @"✓ " : @""] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            [defaults setObject:@(1) forKey:kIGPSUnlockModeKey];
-            [defaults removeObjectForKey:kIGPSHashKey];
-            [defaults removeObjectForKey:kIGPSPatternHashKey];
+            [defaults setObject:@(1) forKey:kXPPSUnlockModeKey];
+            [defaults removeObjectForKey:kXPPSHashKey];
+            [defaults removeObjectForKey:kXPPSPatternHashKey];
             [defaults synchronize];
             [weakSelf flash:@"下次進入私密空間時畫手勢兩次完成設定"];
         }]];
         [sheet addAction:[UIAlertAction actionWithTitle:@"重設數字密碼" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
-            [defaults removeObjectForKey:kIGPSHashKey];
+            [defaults removeObjectForKey:kXPPSHashKey];
             [defaults synchronize];
             [weakSelf flash:@"數字密碼已清除，下次進入需重新設定"];
         }]];
         [sheet addAction:[UIAlertAction actionWithTitle:@"重洗手勢" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
-            [defaults removeObjectForKey:kIGPSPatternHashKey];
+            [defaults removeObjectForKey:kXPPSPatternHashKey];
             [defaults synchronize];
             [weakSelf flash:@"手勢已清除，下次進入需重新設定"];
         }]];
-        BOOL temporaryStore = [defaults boolForKey:kIGPSTemporaryStoreKey];
+        BOOL temporaryStore = [defaults boolForKey:kXPPSTemporaryStoreKey];
         [sheet addAction:[UIAlertAction actionWithTitle:(temporaryStore ? @"✓ 臨時工作階段（關閉即失效）" : @"臨時工作階段（關閉即失效）") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            [defaults setBool:!temporaryStore forKey:kIGPSTemporaryStoreKey];
+            [defaults setBool:!temporaryStore forKey:kXPPSTemporaryStoreKey];
             [defaults synchronize];
             [weakSelf flash:(!temporaryStore ? @"已切換為臨時工作階段，重開私密空間生效" : @"已切換為持久保存，重開私密空間生效")];
         }]];
@@ -1052,7 +1052,7 @@ static UIViewController *IGPSTopVisibleController(void) {
 - (void)closeTapped {
     [self.webView stopLoading];
     // 解除 handler，避免 userContentController 強持有 self 造成保留循環
-    [[self.webView.configuration userContentController] removeScriptMessageHandlerForName:@"igpsDownload"];
+    [[self.webView.configuration userContentController] removeScriptMessageHandlerForName:@"xppsDownload"];
     if (self.onClose) {
         self.onClose();
     } else {
@@ -1060,16 +1060,16 @@ static UIViewController *IGPSTopVisibleController(void) {
     }
 }
 
-// （已移除 IG／X 站點切換）
+// （已移除站點切換）
 
 - (void)clearTapped {
-    id<IGPSDataStore> store = self.webView.configuration.websiteDataStore;
-    NSSet *types = IGPSAllWebsiteDataTypes();
+    id<XPPSDataStore> store = self.webView.configuration.websiteDataStore;
+    NSSet *types = XPPSAllWebsiteDataTypes();
     NSDate *epoch = [NSDate dateWithTimeIntervalSince1970:0];
     __weak typeof(self) weakSelf = self;
     [store removeDataOfTypes:types modifiedSince:epoch completionHandler:^{
         dispatch_async(dispatch_get_main_queue(), ^{
-            NSURL *url = [NSURL URLWithString:kIGPSHomeURL];
+            NSURL *url = [NSURL URLWithString:kXPPSHomeURL];
             if (url) {
                 [weakSelf.webView loadRequest:[NSURLRequest requestWithURL:url]];
             }
@@ -1100,7 +1100,7 @@ static UIViewController *IGPSTopVisibleController(void) {
 // target=_blank 的新窗口導航：不建立新 webView，改在目前 webView 內載入。
 - (id)webView:(id)webView createWebViewWithConfiguration:(id)configuration
     forNavigationAction:(id)navigationAction windowFeatures:(id)windowFeatures {
-    NSURLRequest *request = [(id<IGPSNavigationAction>)navigationAction request];
+    NSURLRequest *request = [(id<XPPSNavigationAction>)navigationAction request];
     NSURL *url = request.URL;
     if (url) {
         [self.webView loadRequest:[NSURLRequest requestWithURL:url]];
@@ -1128,7 +1128,7 @@ static UIViewController *IGPSTopVisibleController(void) {
 
     // 保險：每次載入完成再注入一次（configuration 的 userScript 若沒生效，這也能補上）
     __weak typeof(self) weakSelf = self;
-    [self.webView evaluateJavaScript:kIGPSUserScript completionHandler:^(id result, NSError *error) {
+    [self.webView evaluateJavaScript:kXPPSUserScript completionHandler:^(id result, NSError *error) {
         if (error) {
             [weakSelf flash:[NSString stringWithFormat:@"JS 注入失敗：%@", error.localizedDescription ?: @"未知錯誤"]];
         }
@@ -1157,7 +1157,7 @@ static UIViewController *IGPSTopVisibleController(void) {
     // 重新載入目前站點；X 常見此情況
     self.loadRetryCount = 0;
     self.loadDidFinish = NO;
-    NSURL *url = [NSURL URLWithString:kIGPSHomeURL];
+    NSURL *url = [NSURL URLWithString:kXPPSHomeURL];
     if (url) {
         [self.webView loadRequest:[NSURLRequest requestWithURL:url]];
     }
@@ -1177,7 +1177,7 @@ static UIViewController *IGPSTopVisibleController(void) {
         if (weakSelf.loadDidFinish || weakSelf.webView.isLoading) {
             return;   // 已成功載入或仍在載入中，取消本次重試（避免打斷慢速載入造成迴圈）
         }
-        NSURL *url = [NSURL URLWithString:kIGPSHomeURL];
+        NSURL *url = [NSURL URLWithString:kXPPSHomeURL];
         if (url) {
             [weakSelf.spinner startAnimating];
             [weakSelf.webView loadRequest:[NSURLRequest requestWithURL:url]];
@@ -1247,7 +1247,7 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
          "    hasPassword: !!document.querySelector('input[type=password]'),"
          "    hasTextInput: !!document.querySelector('input[type=text], input[autocomplete=username], input[name=text]'),"
          "    reactChildren: root ? root.childElementCount : -1,"
-         "    jsErrors: (window.__IGPS_JSErrors || []).slice(-5)"
+         "    jsErrors: (window.__XPPS_JSErrors || []).slice(-5)"
          "  });"
          "})()";
     __weak typeof(self) weakSelf = self;
@@ -1315,7 +1315,7 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
         weakSelf.blankRetryCount += 1;
         NSLog(@"[XPrivateSpace] 空白偵測觸發重載：%@", dict[@"url"]);
         [weakSelf flash:@"偵測到空白頁，自動重新載入…"];
-        NSURL *url = [NSURL URLWithString:kIGPSHomeURL];
+        NSURL *url = [NSURL URLWithString:kXPPSHomeURL];
         if (url) {
             [weakSelf.webView loadRequest:[NSURLRequest requestWithURL:url]];
         }
@@ -1336,15 +1336,15 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
          "  function urlOf(el){"
          "    var isVideo = el.tagName === 'VIDEO';"
          "    if (el.currentSrc) {"
-         "      if (isVideo && el.currentSrc.indexOf('blob:') === 0 && window.__IGPS_M3U8_URLS && window.__IGPS_M3U8_URLS.length) {"
-         "        return window.__IGPS_M3U8_URLS[window.__IGPS_M3U8_URLS.length - 1];"
+         "      if (isVideo && el.currentSrc.indexOf('blob:') === 0 && window.__XPPS_M3U8_URLS && window.__XPPS_M3U8_URLS.length) {"
+         "        return window.__XPPS_M3U8_URLS[window.__XPPS_M3U8_URLS.length - 1];"
          "      }"
          "      return el.currentSrc;"
          "    }"
          "    var s = el.getAttribute('src');"
          "    if (s) {"
-         "      if (isVideo && s.indexOf('blob:') === 0 && window.__IGPS_M3U8_URLS && window.__IGPS_M3U8_URLS.length) {"
-         "        return window.__IGPS_M3U8_URLS[window.__IGPS_M3U8_URLS.length - 1];"
+         "      if (isVideo && s.indexOf('blob:') === 0 && window.__XPPS_M3U8_URLS && window.__XPPS_M3U8_URLS.length) {"
+         "        return window.__XPPS_M3U8_URLS[window.__XPPS_M3U8_URLS.length - 1];"
          "      }"
          "      return s;"
          "    }"
@@ -1416,7 +1416,7 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
 
 - (void)userContentController:(id)userContentController didReceiveScriptMessage:(id)message {
     NSString *name = [message valueForKey:@"name"];
-    if (![name isKindOfClass:[NSString class]] || ![name isEqualToString:@"igpsDownload"]) {
+    if (![name isKindOfClass:[NSString class]] || ![name isEqualToString:@"xppsDownload"]) {
         return;
     }
     id body = [message valueForKey:@"body"];
@@ -1483,8 +1483,8 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
                 return;
             }
             NSString *fileName = path.lastPathComponent;
-            IGPSSettings *settings = [IGPSSettings shared];
-            BOOL autoUpload = IGPSWebDAVConfigured() && settings.autoUploadMode != 0 && settings.uploadOnNewFile;
+            XPPSSettings *settings = [XPPSSettings shared];
+            BOOL autoUpload = XPPSWebDAVConfigured() && settings.autoUploadMode != 0 && settings.uploadOnNewFile;
             dispatch_async(dispatch_get_main_queue(), ^{
                 [weakSelf flash:(autoUpload
                     ? [NSString stringWithFormat:@"已存到應用內 %@，正在自動上傳…", fileName]
@@ -1492,7 +1492,7 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
             });
             if (autoUpload) {
                 // 下載後自動上傳：只送這一張，失敗不影響本機檔案
-                IGPSUploadFileToWebDAV(fileName, ^(BOOL success, NSString *message) {
+                XPPSUploadFileToWebDAV(fileName, ^(BOOL success, NSString *message) {
                     [weakSelf flash:(success
                         ? [NSString stringWithFormat:@"自動上傳完成：%@", fileName]
                         : [NSString stringWithFormat:@"自動上傳失敗：%@", message ?: @"未知錯誤"])];
@@ -1524,7 +1524,7 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
 
 - (void)fetchHLSManifestAtURL:(NSURL *)url depth:(NSUInteger)depth completion:(void (^)(NSArray<NSURL *> *, NSError *))completion {
     if (depth > 3) {
-        completion(nil, [NSError errorWithDomain:@"IGPS" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"HLS 巢狀過深"}]);
+        completion(nil, [NSError errorWithDomain:@"XPPS" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"HLS 巢狀過深"}]);
         return;
     }
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
@@ -1536,17 +1536,17 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
     __weak typeof(self) weakSelf = self;
     [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         if (error || data.length == 0) {
-            completion(nil, error ?: [NSError errorWithDomain:@"IGPS" code:-2 userInfo:@{NSLocalizedDescriptionKey:@"播放清單為空"}]);
+            completion(nil, error ?: [NSError errorWithDomain:@"XPPS" code:-2 userInfo:@{NSLocalizedDescriptionKey:@"播放清單為空"}]);
             return;
         }
         if ([response isKindOfClass:[NSHTTPURLResponse class]] && [(NSHTTPURLResponse *)response statusCode] != 200) {
             NSInteger httpStatus = [(NSHTTPURLResponse *)response statusCode];
-            completion(nil, [NSError errorWithDomain:@"IGPS" code:httpStatus userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"m3u8 HTTP %ld", (long)httpStatus]}]);
+            completion(nil, [NSError errorWithDomain:@"XPPS" code:httpStatus userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"m3u8 HTTP %ld", (long)httpStatus]}]);
             return;
         }
         NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
         if (!text) {
-            completion(nil, [NSError errorWithDomain:@"IGPS" code:-3 userInfo:@{NSLocalizedDescriptionKey:@"播放清單編碼錯誤"}]);
+            completion(nil, [NSError errorWithDomain:@"XPPS" code:-3 userInfo:@{NSLocalizedDescriptionKey:@"播放清單編碼錯誤"}]);
             return;
         }
         NSArray<NSString *> *lines = [text componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
@@ -1632,7 +1632,7 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
             return;
         }
         NSString *extension = segments.firstObject.pathExtension.lowercaseString;
-        NSString *directory = IGPSImagesDirectory();
+        NSString *directory = XPPSImagesDirectory();
         if (directory.length == 0) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 [weakSelf flash:@"寫入目錄不可用"];
@@ -1650,7 +1650,7 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
                           [[NSDate date] timeIntervalSince1970], arc4random()];
     // .ts 用 .ts；fMP4 合併內容以 .mp4 最接近（init 段 + moof 分片）
     NSString *tmpExt = [sourceExtension isEqualToString:@"ts"] ? @"ts" : @"mp4";
-    NSString *tmpName = [NSString stringWithFormat:@"igps-%@.%@", baseName, tmpExt];
+    NSString *tmpName = [NSString stringWithFormat:@"xpps-%@.%@", baseName, tmpExt];
     NSString *tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:tmpName];
     if (![buffer writeToFile:tmpPath atomically:YES]) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1718,15 +1718,15 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
 // 存檔成功的統一處理：toast + 需要時自動上傳
 - (void)finishMediaSavedWithName:(NSString *)name {
     __weak typeof(self) weakSelf = self;
-    IGPSSettings *settings = [IGPSSettings shared];
-    BOOL autoUpload = IGPSWebDAVConfigured() && settings.autoUploadMode != 0 && settings.uploadOnNewFile;
+    XPPSSettings *settings = [XPPSSettings shared];
+    BOOL autoUpload = XPPSWebDAVConfigured() && settings.autoUploadMode != 0 && settings.uploadOnNewFile;
     dispatch_async(dispatch_get_main_queue(), ^{
         [weakSelf flash:(autoUpload
             ? [NSString stringWithFormat:@"已存到應用內 %@，正在自動上傳…", name]
             : [NSString stringWithFormat:@"已存到應用內：%@", name])];
     });
     if (autoUpload) {
-        IGPSUploadFileToWebDAV(name, ^(BOOL success, NSString *message) {
+        XPPSUploadFileToWebDAV(name, ^(BOOL success, NSString *message) {
             [weakSelf flash:(success
                 ? [NSString stringWithFormat:@"自動上傳完成：%@", name]
                 : [NSString stringWithFormat:@"自動上傳失敗：%@", message ?: @"未知錯誤"])];
@@ -1749,12 +1749,12 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
     __weak typeof(self) weakSelf = self;
     [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         if (error || data.length == 0) {
-            completion(error ?: [NSError errorWithDomain:@"IGPS" code:-4 userInfo:@{NSLocalizedDescriptionKey:@"分片為空"}]);
+            completion(error ?: [NSError errorWithDomain:@"XPPS" code:-4 userInfo:@{NSLocalizedDescriptionKey:@"分片為空"}]);
             return;
         }
         if ([response isKindOfClass:[NSHTTPURLResponse class]] && [(NSHTTPURLResponse *)response statusCode] != 200) {
             NSInteger httpStatus = [(NSHTTPURLResponse *)response statusCode];
-            completion([NSError errorWithDomain:@"IGPS" code:httpStatus userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"分段 %lu HTTP %ld", (unsigned long)index, (long)httpStatus]}]);
+            completion([NSError errorWithDomain:@"XPPS" code:httpStatus userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"分段 %lu HTTP %ld", (unsigned long)index, (long)httpStatus]}]);
             return;
         }
         [buffer appendData:data];
@@ -1763,7 +1763,7 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
 }
 
 - (NSString *)saveImageData:(NSData *)data url:(NSURL *)url response:(NSURLResponse *)response kind:(NSString *)kind {
-    NSString *directory = IGPSImagesDirectory();
+    NSString *directory = XPPSImagesDirectory();
     if (directory.length == 0) {
         return nil;
     }
@@ -1799,7 +1799,7 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
     if (text.length == 0) {
         return;
     }
-    // 下載/上傳/匯出回調可能在背景執行緒，UIKit 與 Auto Layout 只能在主執行緒操作；
+    // 下載／上傳／匯出回調可能在背景執行緒，UIKit 與 Auto Layout 只能在主執行緒操作；
     // 不在主執行緒就切回主執行緒再執行，避免 CoreAutoLayout 線程斷言造成崩潰。
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1843,22 +1843,22 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
 
 #pragma mark - 入口（三指長按）
 
-@interface IGPSEntry : NSObject <UIGestureRecognizerDelegate>
+@interface XPPSEntry : NSObject <UIGestureRecognizerDelegate>
 + (instancetype)shared;
 - (void)installWithRetries:(NSInteger)retries;
 - (void)closeSpace;
 @end
 
-@implementation IGPSEntry {
+@implementation XPPSEntry {
     UILongPressGestureRecognizer *_gesture;
     __weak UINavigationController *_presentedNav;
 }
 
 + (instancetype)shared {
-    static IGPSEntry *entry = nil;
+    static XPPSEntry *entry = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        entry = [[IGPSEntry alloc] init];
+        entry = [[XPPSEntry alloc] init];
     });
     return entry;
 }
@@ -1868,11 +1868,11 @@ shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRec
         return;
     }
     // 通用：任何 bundle 注入都可用；宿主不支援（沒有 UIKit／UIApplication）就不裝入口
-    if (!IGPSCanHostPrivateSpace()) {
+    if (!XPPSCanHostPrivateSpace()) {
         return;
     }
 
-    UIWindow *window = IGPSKeyWindow();
+    UIWindow *window = XPPSKeyWindow();
     if (window) {
         UILongPressGestureRecognizer *gesture =
             [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
@@ -1910,12 +1910,12 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
         return;
     }
 
-    UIViewController *root = IGPSTopVisibleController();
+    UIViewController *root = XPPSTopVisibleController();
     if (!root) {
         return;
     }
 
-    IGPSLockViewController *lock = [[IGPSLockViewController alloc] init];
+    XPPSLockViewController *lock = [[XPPSLockViewController alloc] init];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:lock];
     nav.navigationBarHidden = YES;
     nav.modalPresentationStyle = UIModalPresentationFullScreen;
@@ -1927,7 +1927,7 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
         if (!strongNav) {
             return;
         }
-        IGPSWebViewController *web = [[IGPSWebViewController alloc] init];
+        XPPSWebViewController *web = [[XPPSWebViewController alloc] init];
         web.onClose = ^{
             [weakSelf closeSpace];
         };
@@ -1953,11 +1953,13 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
 %ctor {
     // 本檔沒有 %hook／%group，只安裝入口手勢。
     // 以延遲重試等宿主 App 建立 key window，避免在初始化早期搶不到視窗。
+    // 同時把舊版偏好設定（IGPS.*）一次性搬到 XPPS.*
+    XPPSMigrateLegacyDefaults();
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidFinishLaunchingNotification
                                                       object:nil
                                                        queue:[NSOperationQueue mainQueue]
                                                   usingBlock:^(NSNotification *note) {
-        [[IGPSEntry shared] installWithRetries:40];
+        [[XPPSEntry shared] installWithRetries:40];
     }];
-    [[IGPSEntry shared] installWithRetries:40];
+    [[XPPSEntry shared] installWithRetries:40];
 }

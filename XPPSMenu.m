@@ -1,46 +1,83 @@
 //
-//  IGPSMenu.m
+//  XPPSMenu.m
 //  私密空間左下懸浮選單：私密相簿 / WebDAV 上傳備份設定 / WebDAV 相簿
 //
 //  注意：本機編譯環境沒有 WebDAV 類的第三方庫，全部用 Foundation 的
 //  NSURLSession + 自備 Basic Auth 實作，只用 PUT / MKCOL / PROPFIND 三個方法。
 //
 
-#import "IGPSMenu.h"
-#import "IGPSAlbum.h"
-#import "IGPSRemoteAlbum.h"
+#import "XPPSMenu.h"
+#import "XPPSAlbum.h"
+#import "XPPSRemoteAlbum.h"
 
 #pragma mark - 偏好設定鍵
 
-static NSString *const kIGPSServerKey = @"IGPS.webdav.server";
-static NSString *const kIGPSUserKey = @"IGPS.webdav.user";
-static NSString *const kIGPSPasswordKey = @"IGPS.webdav.password";
-static NSString *const kIGPSDirectoryKey = @"IGPS.webdav.directory";
-static NSString *const kIGPSFolderNameKey = @"IGPS.local.folderName";
-static NSString *const kIGPSAutoMonthKey = @"IGPS.local.autoMonthFolder";
-static NSString *const kIGPSScanAllKey = @"IGPS.local.scanAllFolders";
-static NSString *const kIGPSAutoUploadModeKey = @"IGPS.autoUpload.mode";
-static NSString *const kIGPSUploadOnNewKey = @"IGPS.autoUpload.onNewFile";
-static NSString *const kIGPSDeleteAfterKey = @"IGPS.autoUpload.deleteAfter";
-static NSString *const kIGPSRemotePathKey = @"IGPS.webdav.remotePath";
-static NSString *const kIGPSShowDownloadOKKey = @"IGPS.toast.downloadSuccess";
-static NSString *const kIGPSShowDownloadFailKey = @"IGPS.toast.downloadFailure";
-static NSString *const kIGPSShowAutoUploadKey = @"IGPS.toast.autoUpload";
+static NSString *const kXPPSServerKey = @"XPPS.webdav.server";
+static NSString *const kXPPSUserKey = @"XPPS.webdav.user";
+static NSString *const kXPPSPasswordKey = @"XPPS.webdav.password";
+static NSString *const kXPPSDirectoryKey = @"XPPS.webdav.directory";
+static NSString *const kXPPSFolderNameKey = @"XPPS.local.folderName";
+static NSString *const kXPPSAutoMonthKey = @"XPPS.local.autoMonthFolder";
+static NSString *const kXPPSScanAllKey = @"XPPS.local.scanAllFolders";
+static NSString *const kXPPSAutoUploadModeKey = @"XPPS.autoUpload.mode";
+static NSString *const kXPPSUploadOnNewKey = @"XPPS.autoUpload.onNewFile";
+static NSString *const kXPPSDeleteAfterKey = @"XPPS.autoUpload.deleteAfter";
+static NSString *const kXPPSRemotePathKey = @"XPPS.webdav.remotePath";
+static NSString *const kXPPSShowDownloadOKKey = @"XPPS.toast.downloadSuccess";
+static NSString *const kXPPSShowDownloadFailKey = @"XPPS.toast.downloadFailure";
+static NSString *const kXPPSShowAutoUploadKey = @"XPPS.toast.autoUpload";
 
-static NSString *IGPSDefaultsString(NSString *key, NSString *fallback) {
+// 新版金鑰字首，以及「舊版金鑰字首」——後者只供一次性搬移，程式不再寫入
+static NSString *const kXPPSKeyPrefix = @"XPPS.";
+static NSString *const kXPPSLegacyKeyPrefix = @"IGPS.";
+
+// 把舊版（IGPS.*）的設定值一次性複製到新版（XPPS.*），避免已存的密碼／設定失效。
+void XPPSMigrateLegacyDefaults(void) {
+    static BOOL migrated = NO;
+    if (migrated) {
+        return;
+    }
+    migrated = YES;
+
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSDictionary *all = [defaults dictionaryRepresentation];
+    NSUInteger copied = 0;
+    for (NSString *key in all) {
+        if (![key isKindOfClass:[NSString class]] || ![key hasPrefix:kXPPSLegacyKeyPrefix]) {
+            continue;
+        }
+        NSString *suffix = [key substringFromIndex:kXPPSLegacyKeyPrefix.length];
+        // 密碼／手勢摘要綁定了舊的 salt，搬到新鍵也無法驗證，直接不搬（用戶重設一次）
+        if ([suffix isEqualToString:@"passcodeHash"] || [suffix isEqualToString:@"patternHash"]) {
+            [defaults removeObjectForKey:key];
+            continue;
+        }
+        NSString *newKey = [kXPPSKeyPrefix stringByAppendingString:suffix];
+        if ([defaults objectForKey:newKey] == nil) {
+            [defaults setObject:all[key] forKey:newKey];
+            copied += 1;
+        }
+    }
+    if (copied > 0) {
+        [defaults synchronize];
+    }
+}
+
+static NSString *XPPSDefaultsString(NSString *key, NSString *fallback) {
     NSString *value = [[NSUserDefaults standardUserDefaults] stringForKey:key];
     return value.length > 0 ? value : fallback;
 }
 
-#pragma mark - 行為設定（對齊 InstagramView 的設定模型）
+#pragma mark - 行為設定（對齊參考 App 的設定模型）
 
-@implementation IGPSSettings
+@implementation XPPSSettings
 
 + (instancetype)shared {
-    static IGPSSettings *settings = nil;
+    static XPPSSettings *settings = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        settings = [[IGPSSettings alloc] init];
+        XPPSMigrateLegacyDefaults();
+        settings = [[XPPSSettings alloc] init];
     });
     return settings;
 }
@@ -49,72 +86,72 @@ static NSString *IGPSDefaultsString(NSString *key, NSString *fallback) {
     self = [super init];
     if (self) {
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-        _folderName = IGPSDefaultsString(kIGPSFolderNameKey, @"XP下載");
-        _autoMonthFolder = [defaults boolForKey:kIGPSAutoMonthKey];
-        _scanAllFolders = [defaults boolForKey:kIGPSScanAllKey];
-        _autoUploadMode = [defaults objectForKey:kIGPSAutoUploadModeKey] != nil
-            ? [defaults integerForKey:kIGPSAutoUploadModeKey] : 1;
-        _uploadOnNewFile = [defaults objectForKey:kIGPSUploadOnNewKey] != nil
-            ? [defaults boolForKey:kIGPSUploadOnNewKey] : YES;
-        _deleteAfterUpload = [defaults boolForKey:kIGPSDeleteAfterKey];
-        _remotePath = IGPSDefaultsString(kIGPSRemotePathKey, @"");
-        _showDownloadSuccess = [defaults boolForKey:kIGPSShowDownloadOKKey];
-        _showDownloadFailure = [defaults objectForKey:kIGPSShowDownloadFailKey] != nil
-            ? [defaults boolForKey:kIGPSShowDownloadFailKey] : YES;
-        _showAutoUpload = [defaults objectForKey:kIGPSShowAutoUploadKey] != nil
-            ? [defaults boolForKey:kIGPSShowAutoUploadKey] : YES;
+        _folderName = XPPSDefaultsString(kXPPSFolderNameKey, @"XP下載");
+        _autoMonthFolder = [defaults boolForKey:kXPPSAutoMonthKey];
+        _scanAllFolders = [defaults boolForKey:kXPPSScanAllKey];
+        _autoUploadMode = [defaults objectForKey:kXPPSAutoUploadModeKey] != nil
+            ? [defaults integerForKey:kXPPSAutoUploadModeKey] : 1;
+        _uploadOnNewFile = [defaults objectForKey:kXPPSUploadOnNewKey] != nil
+            ? [defaults boolForKey:kXPPSUploadOnNewKey] : YES;
+        _deleteAfterUpload = [defaults boolForKey:kXPPSDeleteAfterKey];
+        _remotePath = XPPSDefaultsString(kXPPSRemotePathKey, @"");
+        _showDownloadSuccess = [defaults boolForKey:kXPPSShowDownloadOKKey];
+        _showDownloadFailure = [defaults objectForKey:kXPPSShowDownloadFailKey] != nil
+            ? [defaults boolForKey:kXPPSShowDownloadFailKey] : YES;
+        _showAutoUpload = [defaults objectForKey:kXPPSShowAutoUploadKey] != nil
+            ? [defaults boolForKey:kXPPSShowAutoUploadKey] : YES;
     }
     return self;
 }
 
 - (void)setFolderName:(NSString *)folderName {
     _folderName = [folderName copy] ?: @"";
-    [[NSUserDefaults standardUserDefaults] setObject:_folderName forKey:kIGPSFolderNameKey];
+    [[NSUserDefaults standardUserDefaults] setObject:_folderName forKey:kXPPSFolderNameKey];
 }
 
 - (void)setAutoMonthFolder:(BOOL)autoMonthFolder {
     _autoMonthFolder = autoMonthFolder;
-    [[NSUserDefaults standardUserDefaults] setBool:autoMonthFolder forKey:kIGPSAutoMonthKey];
+    [[NSUserDefaults standardUserDefaults] setBool:autoMonthFolder forKey:kXPPSAutoMonthKey];
 }
 
 - (void)setScanAllFolders:(BOOL)scanAllFolders {
     _scanAllFolders = scanAllFolders;
-    [[NSUserDefaults standardUserDefaults] setBool:scanAllFolders forKey:kIGPSScanAllKey];
+    [[NSUserDefaults standardUserDefaults] setBool:scanAllFolders forKey:kXPPSScanAllKey];
 }
 
 - (void)setAutoUploadMode:(NSInteger)autoUploadMode {
     _autoUploadMode = autoUploadMode;
-    [[NSUserDefaults standardUserDefaults] setInteger:autoUploadMode forKey:kIGPSAutoUploadModeKey];
+    [[NSUserDefaults standardUserDefaults] setInteger:autoUploadMode forKey:kXPPSAutoUploadModeKey];
 }
 
 - (void)setUploadOnNewFile:(BOOL)uploadOnNewFile {
     _uploadOnNewFile = uploadOnNewFile;
-    [[NSUserDefaults standardUserDefaults] setBool:uploadOnNewFile forKey:kIGPSUploadOnNewKey];
+    [[NSUserDefaults standardUserDefaults] setBool:uploadOnNewFile forKey:kXPPSUploadOnNewKey];
 }
 
 - (void)setDeleteAfterUpload:(BOOL)deleteAfterUpload {
     _deleteAfterUpload = deleteAfterUpload;
-    [[NSUserDefaults standardUserDefaults] setBool:deleteAfterUpload forKey:kIGPSDeleteAfterKey];
+    [[NSUserDefaults standardUserDefaults] setBool:deleteAfterUpload forKey:kXPPSDeleteAfterKey];
 }
 
 - (void)setRemotePath:(NSString *)remotePath {
     _remotePath = [remotePath copy] ?: @"";
-    [[NSUserDefaults standardUserDefaults] setObject:_remotePath forKey:kIGPSRemotePathKey];
+    [[NSUserDefaults standardUserDefaults] setObject:_remotePath forKey:kXPPSRemotePathKey];
 }
 
 - (void)setShowDownloadSuccess:(BOOL)showDownloadSuccess {
     _showDownloadSuccess = showDownloadSuccess;
-    [[NSUserDefaults standardUserDefaults] setBool:showDownloadSuccess forKey:kIGPSShowDownloadOKKey];
+    [[NSUserDefaults standardUserDefaults] setBool:showDownloadSuccess forKey:kXPPSShowDownloadOKKey];
 }
 
 - (void)setShowDownloadFailure:(BOOL)showDownloadFailure {
     _showDownloadFailure = showDownloadFailure;
-    [[NSUserDefaults standardUserDefaults] setBool:showDownloadFailure forKey:kIGPSShowDownloadFailKey];
+    [[NSUserDefaults standardUserDefaults] setBool:showDownloadFailure forKey:kXPPSShowDownloadFailKey];
 }
 
 - (void)setShowAutoUpload:(BOOL)showAutoUpload {
     _showAutoUpload = showAutoUpload;
-    [[NSUserDefaults standardUserDefaults] setBool:showAutoUpload forKey:kIGPSShowAutoUploadKey];
+    [[NSUserDefaults standardUserDefaults] setBool:showAutoUpload forKey:kXPPSShowAutoUploadKey];
 }
 
 - (NSString *)currentMonthFolderName {
@@ -126,12 +163,12 @@ static NSString *IGPSDefaultsString(NSString *key, NSString *fallback) {
 
 @end
 
-NSString *IGPSImagesDirectory(void) {
+NSString *XPPSImagesDirectory(void) {
     NSArray<NSString *> *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
     if (documents.count == 0) {
         return nil;
     }
-    IGPSSettings *settings = [IGPSSettings shared];
+    XPPSSettings *settings = [XPPSSettings shared];
     NSString *folder = settings.folderName.length > 0 ? settings.folderName : @"XP下載";
     NSString *directory = [[documents firstObject] stringByAppendingPathComponent:folder];
     if (settings.autoMonthFolder) {
@@ -144,8 +181,8 @@ NSString *IGPSImagesDirectory(void) {
     return directory;
 }
 
-static NSArray<NSString *> *IGPSLocalImageNames(void) {
-    NSString *directory = IGPSImagesDirectory();
+static NSArray<NSString *> *XPPSLocalImageNames(void) {
+    NSString *directory = XPPSImagesDirectory();
     if (directory.length == 0) {
         return @[];
     }
@@ -161,7 +198,7 @@ static NSArray<NSString *> *IGPSLocalImageNames(void) {
     return names;
 }
 
-static BOOL IGPSIsImageName(NSString *name) {
+static BOOL XPPSIsImageName(NSString *name) {
     static NSSet<NSString *> *allowed = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -170,18 +207,18 @@ static BOOL IGPSIsImageName(NSString *name) {
     return [allowed containsObject:name.pathExtension.lowercaseString];
 }
 
-static NSString *IGPSAuthHeader(void) {
-    NSString *user = IGPSDefaultsString(kIGPSUserKey, @"");
+static NSString *XPPSAuthHeader(void) {
+    NSString *user = XPPSDefaultsString(kXPPSUserKey, @"");
     if (user.length == 0) {
         return nil;
     }
-    NSString *pair = [NSString stringWithFormat:@"%@:%@", user, IGPSDefaultsString(kIGPSPasswordKey, @"")];
+    NSString *pair = [NSString stringWithFormat:@"%@:%@", user, XPPSDefaultsString(kXPPSPasswordKey, @"")];
     NSData *raw = [pair dataUsingEncoding:NSUTF8StringEncoding];
     return [@"Basic " stringByAppendingString:[raw base64EncodedStringWithOptions:0]];
 }
 
-static NSURL *IGPSRemoteDirectoryURL(void) {
-    NSString *server = IGPSDefaultsString(kIGPSServerKey, @"");
+static NSURL *XPPSRemoteDirectoryURL(void) {
+    NSString *server = XPPSDefaultsString(kXPPSServerKey, @"");
     if (server.length == 0) {
         return nil;
     }
@@ -192,28 +229,28 @@ static NSURL *IGPSRemoteDirectoryURL(void) {
     if (base.length == 0) {
         return nil;
     }
-    NSString *pathOverride = [IGPSSettings shared].remotePath;
+    NSString *pathOverride = [XPPSSettings shared].remotePath;
     NSString *directory = pathOverride.length > 0
         ? pathOverride
-        : IGPSDefaultsString(kIGPSDirectoryKey, @"/IGPrivateSpace");
+        : XPPSDefaultsString(kXPPSDirectoryKey, @"/XPPrivateSpace");
     if (![directory hasPrefix:@"/"]) {
         directory = [@"/" stringByAppendingString:directory];
     }
     return [NSURL URLWithString:[base stringByAppendingString:directory]];
 }
 
-static NSMutableURLRequest *IGPSRequest(NSURL *url, NSString *method) {
+static NSMutableURLRequest *XPPSRequest(NSURL *url, NSString *method) {
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     request.timeoutInterval = 30.0;
     request.HTTPMethod = method;
-    NSString *auth = IGPSAuthHeader();
+    NSString *auth = XPPSAuthHeader();
     if (auth) {
         [request setValue:auth forHTTPHeaderField:@"Authorization"];
     }
     return request;
 }
 
-static void IGPSShowAlert(UIViewController *presenter, NSString *title, NSString *message) {
+static void XPPSShowAlert(UIViewController *presenter, NSString *title, NSString *message) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!presenter) {
             return;
@@ -226,7 +263,7 @@ static void IGPSShowAlert(UIViewController *presenter, NSString *title, NSString
     });
 }
 
-static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
+static UITextField *XPPSMakeField(NSString *placeholder, BOOL secure) {
     UITextField *field = [[UITextField alloc] init];
     field.placeholder = placeholder;
     field.secureTextEntry = secure;
@@ -246,11 +283,11 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
 
 #pragma mark - 全螢幕圖片預覽
 
-@interface IGPSPreviewViewController : UIViewController
+@interface XPPSPreviewViewController : UIViewController
 @property (nonatomic, strong) UIImage *image;
 @end
 
-@implementation IGPSPreviewViewController
+@implementation XPPSPreviewViewController
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -281,11 +318,11 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
 
 #pragma mark - 私密相簿（本機）
 
-@interface IGPSLocalAlbumViewController : UITableViewController
+@interface XPPSLocalAlbumViewController : UITableViewController
 @property (nonatomic, copy) NSArray<NSString *> *names;
 @end
 
-@implementation IGPSLocalAlbumViewController
+@implementation XPPSLocalAlbumViewController
 
 - (instancetype)init {
     return [super initWithStyle:UITableViewStylePlain];
@@ -294,7 +331,7 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"私密相簿";
-    self.names = IGPSLocalImageNames();
+    self.names = XPPSLocalImageNames();
     self.tableView.tableFooterView = [[UIView alloc] init];
     self.tableView.rowHeight = 52.0;
     self.navigationItem.rightBarButtonItem =
@@ -311,7 +348,7 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
     if (row < 0 || (NSUInteger)row >= self.names.count) {
         return nil;
     }
-    return [IGPSImagesDirectory() stringByAppendingPathComponent:self.names[(NSUInteger)row]];
+    return [XPPSImagesDirectory() stringByAppendingPathComponent:self.names[(NSUInteger)row]];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -319,7 +356,7 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    static NSString *const identifier = @"IGPSLocalCell";
+    static NSString *const identifier = @"XPPSLocalCell";
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
@@ -340,10 +377,10 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
     NSString *path = [self pathAtRow:indexPath.row];
     UIImage *image = path.length > 0 ? [UIImage imageWithContentsOfFile:path] : nil;
     if (!image) {
-        IGPSShowAlert(self, @"無法開啟", @"檔案不存在或不是可顯示的圖片格式（例如 webp）");
+        XPPSShowAlert(self, @"無法開啟", @"檔案不存在或不是可顯示的圖片格式（例如 webp）");
         return;
     }
-    IGPSPreviewViewController *preview = [[IGPSPreviewViewController alloc] init];
+    XPPSPreviewViewController *preview = [[XPPSPreviewViewController alloc] init];
     preview.image = image;
     preview.modalPresentationStyle = UIModalPresentationFullScreen;
     [self presentViewController:preview animated:YES completion:nil];
@@ -361,7 +398,7 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
             if (path.length > 0) {
                 [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
             }
-            strongSelf.names = IGPSLocalImageNames();
+            strongSelf.names = XPPSLocalImageNames();
             [strongSelf.tableView reloadData];
             completion(YES);
         }];
@@ -372,7 +409,7 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
 
 #pragma mark - WebDAV 上傳備份設定
 
-@interface IGPSWebDAVSettingsViewController : UIViewController
+@interface XPPSWebDAVSettingsViewController : UIViewController
 @property (nonatomic, strong) UITextField *serverField;
 @property (nonatomic, strong) UITextField *userField;
 @property (nonatomic, strong) UITextField *passwordField;
@@ -380,22 +417,22 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
 @property (nonatomic, strong) UILabel *statusLabel;
 @end
 
-@implementation IGPSWebDAVSettingsViewController
+@implementation XPPSWebDAVSettingsViewController
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"WebDAV 備份設定";
     self.view.backgroundColor = [UIColor colorWithWhite:0.10 alpha:1.0];
 
-    self.serverField = IGPSMakeField(@"https://example.com/dav", NO);
-    self.userField = IGPSMakeField(@"帳號", NO);
-    self.passwordField = IGPSMakeField(@"密碼", YES);
-    self.directoryField = IGPSMakeField(@"/IGPrivateSpace", NO);
+    self.serverField = XPPSMakeField(@"https://example.com/dav", NO);
+    self.userField = XPPSMakeField(@"帳號", NO);
+    self.passwordField = XPPSMakeField(@"密碼", YES);
+    self.directoryField = XPPSMakeField(@"/XPPrivateSpace", NO);
 
-    self.serverField.text = IGPSDefaultsString(kIGPSServerKey, @"");
-    self.userField.text = IGPSDefaultsString(kIGPSUserKey, @"");
-    self.passwordField.text = IGPSDefaultsString(kIGPSPasswordKey, @"");
-    self.directoryField.text = IGPSDefaultsString(kIGPSDirectoryKey, @"/IGPrivateSpace");
+    self.serverField.text = XPPSDefaultsString(kXPPSServerKey, @"");
+    self.userField.text = XPPSDefaultsString(kXPPSUserKey, @"");
+    self.passwordField.text = XPPSDefaultsString(kXPPSPasswordKey, @"");
+    self.directoryField.text = XPPSDefaultsString(kXPPSDirectoryKey, @"/XPPrivateSpace");
 
     self.statusLabel = [[UILabel alloc] init];
     self.statusLabel.textColor = [UIColor colorWithWhite:0.65 alpha:1.0];
@@ -469,22 +506,22 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
 
 - (void)saveTapped {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    [defaults setObject:(self.serverField.text ?: @"") forKey:kIGPSServerKey];
-    [defaults setObject:(self.userField.text ?: @"") forKey:kIGPSUserKey];
-    [defaults setObject:(self.passwordField.text ?: @"") forKey:kIGPSPasswordKey];
-    [defaults setObject:(self.directoryField.text ?: @"") forKey:kIGPSDirectoryKey];
+    [defaults setObject:(self.serverField.text ?: @"") forKey:kXPPSServerKey];
+    [defaults setObject:(self.userField.text ?: @"") forKey:kXPPSUserKey];
+    [defaults setObject:(self.passwordField.text ?: @"") forKey:kXPPSPasswordKey];
+    [defaults setObject:(self.directoryField.text ?: @"") forKey:kXPPSDirectoryKey];
     [defaults synchronize];
     [self.view endEditing:YES];
     self.statusLabel.text = @"已儲存。";
 }
 
 - (void)uploadAllTapped {
-    NSURL *directory = IGPSRemoteDirectoryURL();
+    NSURL *directory = XPPSRemoteDirectoryURL();
     if (!directory) {
         self.statusLabel.text = @"請先填伺服器位址並按「儲存設定」。";
         return;
     }
-    NSArray<NSString *> *names = IGPSLocalImageNames();
+    NSArray<NSString *> *names = XPPSLocalImageNames();
     if (names.count == 0) {
         self.statusLabel.text = @"本機沒有可上傳的圖片。";
         return;
@@ -494,7 +531,7 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
     NSURL *remoteDirectory = directory;
     // 增量上傳：先列出遠端檔名，只送缺少的
     [self ensureRemoteDirectory:remoteDirectory completion:^{
-        IGPSFetchRemoteFileInfo(^(NSDictionary<NSString *, NSNumber *> *remoteInfo, NSString *errorMessage) {
+        XPPSFetchRemoteFileInfo(^(NSDictionary<NSString *, NSNumber *> *remoteInfo, NSString *errorMessage) {
             if (errorMessage.length > 0) {
                 weakSelf.statusLabel.text =
                     [NSString stringWithFormat:@"讀取遠端清單失敗：%@", errorMessage];
@@ -503,7 +540,7 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
             NSMutableArray<NSString *> *pending = [NSMutableArray array];
             for (NSString *name in names) {
                 NSNumber *remoteSize = remoteInfo[name];
-                NSString *localPath = [IGPSImagesDirectory() stringByAppendingPathComponent:name];
+                NSString *localPath = [XPPSImagesDirectory() stringByAppendingPathComponent:name];
                 unsigned long long localSize =
                     [[[NSFileManager defaultManager] attributesOfItemAtPath:localPath error:NULL] fileSize];
                 // 智慧增量：遠端不存在或大小不同才重傳
@@ -527,7 +564,7 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
 
 - (void)ensureRemoteDirectory:(NSURL *)directory completion:(void (^)(void))completion {
     // 已存在時多數伺服器回 405，忽略即可
-    NSMutableURLRequest *mkcol = IGPSRequest(directory, @"MKCOL");
+    NSMutableURLRequest *mkcol = XPPSRequest(directory, @"MKCOL");
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:mkcol
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             if (completion) {
@@ -546,9 +583,8 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
                                  (unsigned long)(names.count - failures), (unsigned long)failures];
         return;
     }
-
     NSString *name = names[index];
-    NSString *path = [IGPSImagesDirectory() stringByAppendingPathComponent:name];
+    NSString *path = [XPPSImagesDirectory() stringByAppendingPathComponent:name];
     NSData *payload = [NSData dataWithContentsOfFile:path];
     if (payload.length == 0) {
         [self uploadNames:names index:index + 1 failures:failures + 1 directory:directory];
@@ -568,7 +604,7 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
 
     self.statusLabel.text = [NSString stringWithFormat:@"上傳中 %lu/%lu…",
                              (unsigned long)(index + 1), (unsigned long)names.count];
-    NSMutableURLRequest *request = IGPSRequest(target, @"PUT");
+    NSMutableURLRequest *request = XPPSRequest(target, @"PUT");
     [request setValue:@"application/octet-stream" forHTTPHeaderField:@"Content-Type"];
     request.HTTPBody = payload;
 
@@ -592,11 +628,11 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
 
 #pragma mark - WebDAV 相簿
 
-@interface IGPSRemoteAlbumViewController : UITableViewController
+@interface XPPSRemoteAlbumViewController : UITableViewController
 @property (nonatomic, copy) NSArray<NSString *> *entries;
 @end
 
-@implementation IGPSRemoteAlbumViewController
+@implementation XPPSRemoteAlbumViewController
 
 - (instancetype)init {
     return [super initWithStyle:UITableViewStylePlain];
@@ -624,13 +660,13 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
 }
 
 - (void)reload {
-    NSURL *directory = IGPSRemoteDirectoryURL();
+    NSURL *directory = XPPSRemoteDirectoryURL();
     if (!directory) {
-        IGPSShowAlert(self, @"尚未設定 WebDAV", @"請先在「WebDAV 上傳備份設定」填寫伺服器並儲存。");
+        XPPSShowAlert(self, @"尚未設定 WebDAV", @"請先在「WebDAV 上傳備份設定」填寫伺服器並儲存。");
         return;
     }
 
-    NSMutableURLRequest *request = IGPSRequest(directory, @"PROPFIND");
+    NSMutableURLRequest *request = XPPSRequest(directory, @"PROPFIND");
     [request setValue:@"1" forHTTPHeaderField:@"Depth"];
     [request setValue:@"application/xml; charset=utf-8" forHTTPHeaderField:@"Content-Type"];
     NSString *body = @"<?xml version=\"1.0\" encoding=\"utf-8\"?>"
@@ -639,7 +675,7 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
                       "</d:prop></d:propfind>";
     request.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
 
-    NSURL *base = [NSURL URLWithString:IGPSDefaultsString(kIGPSServerKey, @"")];
+    NSURL *base = [NSURL URLWithString:XPPSDefaultsString(kXPPSServerKey, @"")];
     __weak typeof(self) weakSelf = self;
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
@@ -648,7 +684,7 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
             if (error || data.length == 0) {
                 NSString *message = error.localizedDescription
                     ?: [NSString stringWithFormat:@"伺服器回應 %ld", (long)status];
-                IGPSShowAlert(weakSelf, @"讀取失敗", message);
+                XPPSShowAlert(weakSelf, @"讀取失敗", message);
                 return;
             }
 
@@ -671,7 +707,7 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
                 }
                 NSString *last = [href lastPathComponent];
                 NSString *decoded = [last stringByRemovingPercentEncoding] ?: last;
-                if (!IGPSIsImageName(decoded)) {
+                if (!XPPSIsImageName(decoded)) {
                     return;
                 }
                 NSURL *absolute = [NSURL URLWithString:href relativeToURL:base];
@@ -693,7 +729,7 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    static NSString *const identifier = @"IGPSRemoteCell";
+    static NSString *const identifier = @"XPPSRemoteCell";
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
@@ -712,15 +748,15 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
         return;
     }
     __weak typeof(self) weakSelf = self;
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:IGPSRequest(url, @"GET")
+    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:XPPSRequest(url, @"GET")
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             UIImage *image = data.length > 0 ? [UIImage imageWithData:data] : nil;
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (!image) {
-                    IGPSShowAlert(weakSelf, @"下載失敗", error.localizedDescription ?: @"無法解析為圖片");
+                    XPPSShowAlert(weakSelf, @"下載失敗", error.localizedDescription ?: @"無法解析為圖片");
                     return;
                 }
-                IGPSPreviewViewController *preview = [[IGPSPreviewViewController alloc] init];
+                XPPSPreviewViewController *preview = [[XPPSPreviewViewController alloc] init];
                 preview.image = image;
                 preview.modalPresentationStyle = UIModalPresentationFullScreen;
                 [weakSelf presentViewController:preview animated:YES completion:nil];
@@ -733,23 +769,23 @@ static UITextField *IGPSMakeField(NSString *placeholder, BOOL secure) {
 
 #pragma mark - 選單入口
 
-void IGPSPresentMenuFrom(UIViewController *presenter) {
-    IGPSPresentMenuFromWithAll(presenter, nil, nil, nil);
+void XPPSPresentMenuFrom(UIViewController *presenter) {
+    XPPSPresentMenuFromWithAll(presenter, nil, nil, nil);
 }
 
-void IGPSPresentMenuFromWithClear(UIViewController *presenter, void (^onClear)(void)) {
-    IGPSPresentMenuFromWithAll(presenter, nil, nil, onClear);
+void XPPSPresentMenuFromWithClear(UIViewController *presenter, void (^onClear)(void)) {
+    XPPSPresentMenuFromWithAll(presenter, nil, nil, onClear);
 }
 
-void IGPSPresentMenuFromWithActions(UIViewController *presenter, void (^onUpload)(void), void (^onClear)(void)) {
-    IGPSPresentMenuFromWithAll(presenter, onUpload, nil, onClear);
+void XPPSPresentMenuFromWithActions(UIViewController *presenter, void (^onUpload)(void), void (^onClear)(void)) {
+    XPPSPresentMenuFromWithAll(presenter, onUpload, nil, onClear);
 }
 
-void IGPSPresentMenuFromWithAll(UIViewController *presenter, void (^onUpload)(void), void (^onDelete)(BOOL remote), void (^onClear)(void)) {
-    IGPSPresentMenuFromWithSecurity(presenter, onUpload, onDelete, nil, onClear);
+void XPPSPresentMenuFromWithAll(UIViewController *presenter, void (^onUpload)(void), void (^onDelete)(BOOL remote), void (^onClear)(void)) {
+    XPPSPresentMenuFromWithSecurity(presenter, onUpload, onDelete, nil, onClear);
 }
 
-void IGPSPresentMenuFromWithSecurity(UIViewController *presenter, void (^onUpload)(void), void (^onDelete)(BOOL remote), void (^onSecurity)(void), void (^onClear)(void)) {
+void XPPSPresentMenuFromWithSecurity(UIViewController *presenter, void (^onUpload)(void), void (^onDelete)(BOOL remote), void (^onSecurity)(void), void (^onClear)(void)) {
     if (!presenter) {
         return;
     }
@@ -761,7 +797,7 @@ void IGPSPresentMenuFromWithSecurity(UIViewController *presenter, void (^onUploa
     [sheet addAction:[UIAlertAction actionWithTitle:@"私密相簿"
                                              style:UIAlertActionStyleDefault
                                            handler:^(UIAlertAction *action) {
-        IGPSAlbumViewController *album = [[IGPSAlbumViewController alloc] init];
+        XPPSAlbumViewController *album = [[XPPSAlbumViewController alloc] init];
         UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:album];
         nav.modalPresentationStyle = UIModalPresentationFullScreen;
         [weakPresenter presentViewController:nav animated:YES completion:nil];
@@ -770,7 +806,7 @@ void IGPSPresentMenuFromWithSecurity(UIViewController *presenter, void (^onUploa
     [sheet addAction:[UIAlertAction actionWithTitle:@"WebDAV 上傳備份設定"
                                              style:UIAlertActionStyleDefault
                                            handler:^(UIAlertAction *action) {
-        IGPSWebDAVSettingsViewController *settings = [[IGPSWebDAVSettingsViewController alloc] init];
+        XPPSWebDAVSettingsViewController *settings = [[XPPSWebDAVSettingsViewController alloc] init];
         UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:settings];
         nav.modalPresentationStyle = UIModalPresentationFullScreen;
         [weakPresenter presentViewController:nav animated:YES completion:nil];
@@ -779,7 +815,7 @@ void IGPSPresentMenuFromWithSecurity(UIViewController *presenter, void (^onUploa
     [sheet addAction:[UIAlertAction actionWithTitle:@"WebDAV 相簿"
                                              style:UIAlertActionStyleDefault
                                            handler:^(UIAlertAction *action) {
-        IGPSRemoteGalleryViewController *album = [[IGPSRemoteGalleryViewController alloc] init];
+        XPPSRemoteGalleryViewController *album = [[XPPSRemoteGalleryViewController alloc] init];
         UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:album];
         nav.modalPresentationStyle = UIModalPresentationFullScreen;
         [weakPresenter presentViewController:nav animated:YES completion:nil];
@@ -825,7 +861,7 @@ void IGPSPresentMenuFromWithSecurity(UIViewController *presenter, void (^onUploa
 
 #pragma mark - 「上傳」動作：增量上傳本機圖片
 
-static void IGPSUploadQueue(NSArray<NSString *> *names,
+static void XPPSUploadQueue(NSArray<NSString *> *names,
                             NSUInteger index,
                             NSUInteger success,
                             NSUInteger failure,
@@ -838,12 +874,12 @@ static void IGPSUploadQueue(NSArray<NSString *> *names,
         return;
     }
     NSString *name = names[index];
-    IGPSUploadFileToWebDAV(name, ^(BOOL ok, NSString *message) {
-        IGPSUploadQueue(names, index + 1, success + (ok ? 1 : 0), failure + (ok ? 0 : 1), completion);
+    XPPSUploadFileToWebDAV(name, ^(BOOL ok, NSString *message) {
+        XPPSUploadQueue(names, index + 1, success + (ok ? 1 : 0), failure + (ok ? 0 : 1), completion);
     });
 }
 
-void IGPSUploadAllLocalFilesToWebDAV(void (^completion)(NSString *summary)) {
+void XPPSUploadAllLocalFilesToWebDAV(void (^completion)(NSString *summary)) {
     void (^finish)(NSString *) = ^(NSString *summary) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) {
@@ -852,25 +888,25 @@ void IGPSUploadAllLocalFilesToWebDAV(void (^completion)(NSString *summary)) {
         });
     };
 
-    if (!IGPSWebDAVConfigured()) {
+    if (!XPPSWebDAVConfigured()) {
         finish(@"尚未設定 WebDAV 伺服器");
         return;
     }
-    NSArray<NSString *> *names = IGPSLocalImageNames();
+    NSArray<NSString *> *names = XPPSLocalImageNames();
     if (names.count == 0) {
         finish(@"本機沒有可上傳的圖片");
         return;
     }
-    NSURL *directory = IGPSRemoteDirectoryURL();
+    NSURL *directory = XPPSRemoteDirectoryURL();
     if (!directory) {
         finish(@"遠端目錄設定無效");
         return;
     }
 
-    NSMutableURLRequest *mkcol = IGPSRequest(directory, @"MKCOL");
+    NSMutableURLRequest *mkcol = XPPSRequest(directory, @"MKCOL");
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:mkcol
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            IGPSFetchRemoteFileInfo(^(NSDictionary<NSString *, NSNumber *> *remoteInfo, NSString *errorMessage) {
+            XPPSFetchRemoteFileInfo(^(NSDictionary<NSString *, NSNumber *> *remoteInfo, NSString *errorMessage) {
                 if (errorMessage.length > 0) {
                     finish([NSString stringWithFormat:@"讀取遠端清單失敗：%@", errorMessage]);
                     return;
@@ -878,7 +914,7 @@ void IGPSUploadAllLocalFilesToWebDAV(void (^completion)(NSString *summary)) {
                 NSMutableArray<NSString *> *pending = [NSMutableArray array];
                 for (NSString *name in names) {
                     NSNumber *remoteSize = remoteInfo[name];
-                    NSString *localPath = [IGPSImagesDirectory() stringByAppendingPathComponent:name];
+                    NSString *localPath = [XPPSImagesDirectory() stringByAppendingPathComponent:name];
                     unsigned long long localSize =
                         [[[NSFileManager defaultManager] attributesOfItemAtPath:localPath error:NULL] fileSize];
                     // 智慧增量：遠端不存在或大小不同才重傳
@@ -891,16 +927,16 @@ void IGPSUploadAllLocalFilesToWebDAV(void (^completion)(NSString *summary)) {
                             (unsigned long)names.count]);
                     return;
                 }
-                IGPSUploadQueue(pending, 0, 0, 0, completion);
+                XPPSUploadQueue(pending, 0, 0, 0, completion);
             });
         }];
     [task resume];
 }
 
-void IGPSDeleteAllLocalFilesFrom(UIViewController *presenter,
+void XPPSDeleteAllLocalFilesFrom(UIViewController *presenter,
                                  void (^progress)(NSUInteger done, NSUInteger total),
                                  void (^completion)(NSString *summary)) {
-    NSArray<NSString *> *names = IGPSLocalImageNames();
+    NSArray<NSString *> *names = XPPSLocalImageNames();
     if (names.count == 0) {
         if (completion) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -918,7 +954,7 @@ void IGPSDeleteAllLocalFilesFrom(UIViewController *presenter,
     [alert addAction:[UIAlertAction actionWithTitle:@"刪除"
                                              style:UIAlertActionStyleDestructive
                                            handler:^(UIAlertAction *action) {
-        NSString *directory = IGPSImagesDirectory();
+        NSString *directory = XPPSImagesDirectory();
         NSFileManager *manager = [NSFileManager defaultManager];
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
             NSUInteger removed = 0;
@@ -938,7 +974,7 @@ void IGPSDeleteAllLocalFilesFrom(UIViewController *presenter,
                 }
             }
             // 記錄同步清除，避免之後同名檔案被誤判為已上傳
-            IGPSUnmarkFilesUploaded(names);
+            XPPSUnmarkFilesUploaded(names);
             if (completion) {
                 NSString *summary = [NSString stringWithFormat:@"已刪除 %lu 個檔案", (unsigned long)removed];
                 dispatch_async(dispatch_get_main_queue(), ^{
@@ -956,8 +992,8 @@ void IGPSDeleteAllLocalFilesFrom(UIViewController *presenter,
     });
 }
 
-static NSURL *IGPSRemoteFileURL(NSString *fileName) {
-    NSURL *directory = IGPSRemoteDirectoryURL();
+static NSURL *XPPSRemoteFileURL(NSString *fileName) {
+    NSURL *directory = XPPSRemoteDirectoryURL();
     if (!directory || fileName.length == 0) {
         return nil;
     }
@@ -969,7 +1005,7 @@ static NSURL *IGPSRemoteFileURL(NSString *fileName) {
     return [NSURL URLWithString:[base stringByAppendingString:encoded]];
 }
 
-static void IGPSDeleteRemoteQueue(NSArray<NSString *> *names,
+static void XPPSDeleteRemoteQueue(NSArray<NSString *> *names,
                                   NSUInteger index,
                                   NSUInteger success,
                                   NSUInteger failure,
@@ -983,13 +1019,13 @@ static void IGPSDeleteRemoteQueue(NSArray<NSString *> *names,
         return;
     }
 
-    NSURL *url = IGPSRemoteFileURL(names[index]);
+    NSURL *url = XPPSRemoteFileURL(names[index]);
     if (!url) {
-        IGPSDeleteRemoteQueue(names, index + 1, success, failure + 1, progress, completion);
+        XPPSDeleteRemoteQueue(names, index + 1, success, failure + 1, progress, completion);
         return;
     }
 
-    NSMutableURLRequest *request = IGPSRequest(url, @"DELETE");
+    NSMutableURLRequest *request = XPPSRequest(url, @"DELETE");
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             NSInteger code = [response isKindOfClass:[NSHTTPURLResponse class]]
@@ -999,7 +1035,7 @@ static void IGPSDeleteRemoteQueue(NSArray<NSString *> *names,
                 if (progress) {
                     progress(index + 1, names.count);
                 }
-                IGPSDeleteRemoteQueue(names, index + 1,
+                XPPSDeleteRemoteQueue(names, index + 1,
                                       success + (ok ? 1 : 0),
                                       failure + (ok ? 0 : 1),
                                       progress, completion);
@@ -1008,18 +1044,18 @@ static void IGPSDeleteRemoteQueue(NSArray<NSString *> *names,
     [task resume];
 }
 
-NSURL *IGPSWebDAVDirectoryURL(void) {
-    return IGPSRemoteDirectoryURL();
+NSURL *XPPSWebDAVDirectoryURL(void) {
+    return XPPSRemoteDirectoryURL();
 }
 
-NSString *IGPSWebDAVAuthorizationHeader(void) {
-    return IGPSAuthHeader();
+NSString *XPPSWebDAVAuthorizationHeader(void) {
+    return XPPSAuthHeader();
 }
 
-void IGPSDeleteAllRemoteFilesFrom(UIViewController *presenter,
+void XPPSDeleteAllRemoteFilesFrom(UIViewController *presenter,
                                   void (^progress)(NSUInteger done, NSUInteger total),
                                   void (^completion)(NSString *summary)) {
-    if (!IGPSWebDAVConfigured()) {
+    if (!XPPSWebDAVConfigured()) {
         if (completion) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 completion(@"尚未設定 WebDAV 伺服器");
@@ -1028,7 +1064,7 @@ void IGPSDeleteAllRemoteFilesFrom(UIViewController *presenter,
         return;
     }
 
-    IGPSFetchRemoteFileNames(^(NSSet<NSString *> *remoteNames, NSString *errorMessage) {
+    XPPSFetchRemoteFileNames(^(NSSet<NSString *> *remoteNames, NSString *errorMessage) {
         if (errorMessage.length > 0) {
             if (completion) {
                 completion([NSString stringWithFormat:@"讀取遠端清單失敗：%@", errorMessage]);
@@ -1051,7 +1087,7 @@ void IGPSDeleteAllRemoteFilesFrom(UIViewController *presenter,
         [alert addAction:[UIAlertAction actionWithTitle:@"刪除"
                                                  style:UIAlertActionStyleDestructive
                                                handler:^(UIAlertAction *action) {
-            IGPSDeleteRemoteQueue(names, 0, 0, 0, progress, completion);
+            XPPSDeleteRemoteQueue(names, 0, 0, 0, progress, completion);
         }]];
         [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
 
@@ -1063,12 +1099,12 @@ void IGPSDeleteAllRemoteFilesFrom(UIViewController *presenter,
 
 #pragma mark - 對外共用：WebDAV 狀態／遠端清單／單張上傳
 
-BOOL IGPSWebDAVConfigured(void) {
-    NSString *server = IGPSDefaultsString(kIGPSServerKey, @"");
+BOOL XPPSWebDAVConfigured(void) {
+    NSString *server = XPPSDefaultsString(kXPPSServerKey, @"");
     return server.length > 0;
 }
 
-void IGPSFetchRemoteFileInfo(void (^completion)(NSDictionary<NSString *, NSNumber *> *nameToSize,
+void XPPSFetchRemoteFileInfo(void (^completion)(NSDictionary<NSString *, NSNumber *> *nameToSize,
                                                NSString *errorMessage)) {
     void (^finish)(NSDictionary *, NSString *) = ^(NSDictionary *map, NSString *message) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1078,13 +1114,13 @@ void IGPSFetchRemoteFileInfo(void (^completion)(NSDictionary<NSString *, NSNumbe
         });
     };
 
-    NSURL *directory = IGPSRemoteDirectoryURL();
+    NSURL *directory = XPPSRemoteDirectoryURL();
     if (!directory) {
         finish(@{}, @"尚未設定 WebDAV 伺服器");
         return;
     }
 
-    NSMutableURLRequest *request = IGPSRequest(directory, @"PROPFIND");
+    NSMutableURLRequest *request = XPPSRequest(directory, @"PROPFIND");
     [request setValue:@"1" forHTTPHeaderField:@"Depth"];
     [request setValue:@"application/xml; charset=utf-8" forHTTPHeaderField:@"Content-Type"];
     NSString *body = @"<?xml version=\"1.0\" encoding=\"utf-8\"?>"
@@ -1158,11 +1194,11 @@ void IGPSFetchRemoteFileInfo(void (^completion)(NSDictionary<NSString *, NSNumbe
     [task resume];
 }
 
-void IGPSFetchRemoteFileNames(void (^completion)(NSSet<NSString *> *names, NSString *errorMessage)) {
+void XPPSFetchRemoteFileNames(void (^completion)(NSSet<NSString *> *names, NSString *errorMessage)) {
     if (!completion) {
         return;
     }
-    NSURL *directory = IGPSRemoteDirectoryURL();
+    NSURL *directory = XPPSRemoteDirectoryURL();
     if (!directory) {
         dispatch_async(dispatch_get_main_queue(), ^{
             completion([NSSet set], @"尚未設定 WebDAV 伺服器");
@@ -1170,7 +1206,7 @@ void IGPSFetchRemoteFileNames(void (^completion)(NSSet<NSString *> *names, NSStr
         return;
     }
 
-    NSMutableURLRequest *request = IGPSRequest(directory, @"PROPFIND");
+    NSMutableURLRequest *request = XPPSRequest(directory, @"PROPFIND");
     [request setValue:@"1" forHTTPHeaderField:@"Depth"];
     [request setValue:@"application/xml; charset=utf-8" forHTTPHeaderField:@"Content-Type"];
     NSString *body = @"<?xml version=\"1.0\" encoding=\"utf-8\"?>"
@@ -1224,13 +1260,13 @@ void IGPSFetchRemoteFileNames(void (^completion)(NSSet<NSString *> *names, NSStr
     [task resume];
 }
 
-void IGPSUploadFileToWebDAV(NSString *fileName, void (^completion)(BOOL success, NSString *message)) {
+void XPPSUploadFileToWebDAV(NSString *fileName, void (^completion)(BOOL success, NSString *message)) {
     void (^finish)(BOOL, NSString *) = ^(BOOL success, NSString *message) {
         if (success) {
-            IGPSMarkFileUploaded(fileName);
-            if ([IGPSSettings shared].deleteAfterUpload) {
+            XPPSMarkFileUploaded(fileName);
+            if ([XPPSSettings shared].deleteAfterUpload) {
                 // 上傳成功後刪除本機檔（對齊參考實作的 deleteAfterUpload）
-                NSString *storedPath = [IGPSImagesDirectory() stringByAppendingPathComponent:fileName];
+                NSString *storedPath = [XPPSImagesDirectory() stringByAppendingPathComponent:fileName];
                 [[NSFileManager defaultManager] removeItemAtPath:storedPath error:NULL];
             }
         }
@@ -1245,12 +1281,12 @@ void IGPSUploadFileToWebDAV(NSString *fileName, void (^completion)(BOOL success,
         finish(NO, @"檔名為空");
         return;
     }
-    NSURL *directory = IGPSRemoteDirectoryURL();
+    NSURL *directory = XPPSRemoteDirectoryURL();
     if (!directory) {
         finish(NO, @"尚未設定 WebDAV");
         return;
     }
-    NSString *path = [IGPSImagesDirectory() stringByAppendingPathComponent:fileName];
+    NSString *path = [XPPSImagesDirectory() stringByAppendingPathComponent:fileName];
     NSData *payload = [NSData dataWithContentsOfFile:path];
     if (payload.length == 0) {
         finish(NO, @"讀取本機檔案失敗");
@@ -1270,10 +1306,10 @@ void IGPSUploadFileToWebDAV(NSString *fileName, void (^completion)(BOOL success,
     }
 
     // 先確保目錄存在（已存在時多數伺服器回 405，忽略）
-    NSMutableURLRequest *mkcol = IGPSRequest(directory, @"MKCOL");
+    NSMutableURLRequest *mkcol = XPPSRequest(directory, @"MKCOL");
     NSURLSessionDataTask *mkcolTask = [[NSURLSession sharedSession] dataTaskWithRequest:mkcol
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            NSMutableURLRequest *request = IGPSRequest(target, @"PUT");
+            NSMutableURLRequest *request = XPPSRequest(target, @"PUT");
             [request setValue:@"application/octet-stream" forHTTPHeaderField:@"Content-Type"];
             request.HTTPBody = payload;
             NSURLSessionDataTask *putTask = [[NSURLSession sharedSession] dataTaskWithRequest:request

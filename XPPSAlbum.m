@@ -1,5 +1,5 @@
 //
-//  IGPSAlbum.m
+//  XPPSAlbum.m
 //  私密相簿：縮圖格狀檢視
 //  對照 GalleryManager.swift / GalleryView 的設計：
 //  ・3 欄縮圖格、新到舊排序
@@ -10,17 +10,17 @@
 //  影片只標示播放圖示，不做縮圖（避免引入 AVFoundation 依賴）
 //
 
-#import "IGPSAlbum.h"
-#import "IGPSMenu.h"
-#import "IGPSWrapPager.h"
-#import "IGPSAlbumPager.h"
+#import "XPPSAlbum.h"
+#import "XPPSMenu.h"
+#import "XPPSWrapPager.h"
+#import "XPPSAlbumPager.h"
 
-static NSString *const kIGPSAlbumCellID = @"IGPSAlbumCell";
-static NSString *const kIGPSAlbumUploadedKey = @"IGPS.uploaded.files";
+static NSString *const kXPPSAlbumCellID = @"XPPSAlbumCell";
+static NSString *const kXPPSAlbumUploadedKey = @"XPPS.uploaded.files";
 
 #pragma mark - 資料模型
 
-@interface IGPSAlbumItem : NSObject
+@interface XPPSAlbumItem : NSObject
 @property (nonatomic, copy) NSString *fileName;
 @property (nonatomic, copy) NSString *relativePath;
 @property (nonatomic, copy) NSString *fullPath;
@@ -28,44 +28,44 @@ static NSString *const kIGPSAlbumUploadedKey = @"IGPS.uploaded.files";
 @property (nonatomic, assign) BOOL isVideo;
 @end
 
-@implementation IGPSAlbumItem
+@implementation XPPSAlbumItem
 @end
 
 #pragma mark - 工具
 
-void IGPSMarkFileUploaded(NSString *fileName) {
+void XPPSMarkFileUploaded(NSString *fileName) {
     if (fileName.length == 0) {
         return;
     }
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSArray *current = [defaults arrayForKey:kIGPSAlbumUploadedKey];
+    NSArray *current = [defaults arrayForKey:kXPPSAlbumUploadedKey];
     NSMutableArray *list = current ? [current mutableCopy] : [NSMutableArray array];
     if (![list containsObject:fileName]) {
         [list addObject:fileName];
-        [defaults setObject:list forKey:kIGPSAlbumUploadedKey];
+        [defaults setObject:list forKey:kXPPSAlbumUploadedKey];
     }
 }
 
-void IGPSUnmarkFilesUploaded(NSArray<NSString *> *fileNames) {
+void XPPSUnmarkFilesUploaded(NSArray<NSString *> *fileNames) {
     if (fileNames.count == 0) {
         return;
     }
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSArray *current = [defaults arrayForKey:kIGPSAlbumUploadedKey];
+    NSArray *current = [defaults arrayForKey:kXPPSAlbumUploadedKey];
     if (current.count == 0) {
         return;
     }
     NSMutableArray *list = [current mutableCopy];
     [list removeObjectsInArray:fileNames];
-    [defaults setObject:list forKey:kIGPSAlbumUploadedKey];
+    [defaults setObject:list forKey:kXPPSAlbumUploadedKey];
 }
 
-static BOOL IGPSAlbumIsUploaded(NSString *fileName) {
-    NSArray *list = [[NSUserDefaults standardUserDefaults] arrayForKey:kIGPSAlbumUploadedKey];
+static BOOL XPPSAlbumIsUploaded(NSString *fileName) {
+    NSArray *list = [[NSUserDefaults standardUserDefaults] arrayForKey:kXPPSAlbumUploadedKey];
     return [list containsObject:fileName];
 }
 
-static NSArray<NSString *> *IGPSAlbumImageExtensions(void) {
+static NSArray<NSString *> *XPPSAlbumImageExtensions(void) {
     static NSArray<NSString *> *list = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -74,7 +74,7 @@ static NSArray<NSString *> *IGPSAlbumImageExtensions(void) {
     return list;
 }
 
-static NSArray<NSString *> *IGPSAlbumVideoExtensions(void) {
+static NSArray<NSString *> *XPPSAlbumVideoExtensions(void) {
     static NSArray<NSString *> *list = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -83,7 +83,7 @@ static NSArray<NSString *> *IGPSAlbumVideoExtensions(void) {
     return list;
 }
 
-static NSRegularExpression *IGPSAlbumMonthRegex(void) {
+static NSRegularExpression *XPPSAlbumMonthRegex(void) {
     static NSRegularExpression *regex = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -92,12 +92,12 @@ static NSRegularExpression *IGPSAlbumMonthRegex(void) {
     return regex;
 }
 
-static NSString *IGPSAlbumMonthKey(NSString *relativePath) {
+static NSString *XPPSAlbumMonthKey(NSString *relativePath) {
     for (NSString *component in [relativePath componentsSeparatedByString:@"/"]) {
         if (component.length == 0) {
             continue;
         }
-        NSRegularExpression *regex = IGPSAlbumMonthRegex();
+        NSRegularExpression *regex = XPPSAlbumMonthRegex();
         if ([regex firstMatchInString:component options:0 range:NSMakeRange(0, component.length)]) {
             return component;
         }
@@ -106,7 +106,7 @@ static NSString *IGPSAlbumMonthKey(NSString *relativePath) {
 }
 
 // 縮圖：先讀完整圖再重繪（不引入 ImageIO，避免額外框架依賴）
-static UIImage *IGPSAlbumThumbnail(NSString *path, CGFloat maxSide) {
+static UIImage *XPPSAlbumThumbnail(NSString *path, CGFloat maxSide) {
     UIImage *source = [UIImage imageWithContentsOfFile:path];
     if (!source) {
         return nil;
@@ -124,9 +124,9 @@ static UIImage *IGPSAlbumThumbnail(NSString *path, CGFloat maxSide) {
     return result ?: source;
 }
 
-// 一次性把舊版落盤目錄（Documents/IGPrivateSpace/Images）搬到目前的資料夾設定，
+// 一次性把舊版落盤目錄（Documents/XPPrivateSpace/Images）搬到目前的資料夾設定，
 // 避免相簿搬家後看不到舊圖。同名檔案會自動加 _1、_2 後綴。
-static void IGPSAlbumMigrateLegacyFolder(void) {
+static void XPPSAlbumMigrateLegacyFolder(void) {
     static BOOL migrated = NO;
     if (migrated) {
         return;
@@ -138,7 +138,7 @@ static void IGPSAlbumMigrateLegacyFolder(void) {
         return;
     }
     NSString *documentsRoot = documents.firstObject;
-    NSString *legacyRoot = [documentsRoot stringByAppendingPathComponent:@"IGPrivateSpace"];
+    NSString *legacyRoot = [documentsRoot stringByAppendingPathComponent:@"XPPrivateSpace"];
     NSString *legacy = [legacyRoot stringByAppendingPathComponent:@"Images"];
 
     NSFileManager *manager = [NSFileManager defaultManager];
@@ -146,7 +146,7 @@ static void IGPSAlbumMigrateLegacyFolder(void) {
     if (![manager fileExistsAtPath:legacy isDirectory:&isDirectory] || !isDirectory) {
         return;
     }
-    NSString *target = IGPSImagesDirectory();
+    NSString *target = XPPSImagesDirectory();
     if (target.length == 0) {
         return;
     }
@@ -178,41 +178,41 @@ static void IGPSAlbumMigrateLegacyFolder(void) {
     }
 }
 
-static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
-    IGPSAlbumMigrateLegacyFolder();
-    NSString *root = IGPSImagesDirectory();
+static NSArray<XPPSAlbumItem *> *XPPSAlbumScanItems(void) {
+    XPPSAlbumMigrateLegacyFolder();
+    NSString *root = XPPSImagesDirectory();
     if (root.length == 0) {
         return @[];
     }
     // scanAllFolders：改用 Documents 根目錄，涵蓋舊資料夾與自訂資料夾
-    if ([IGPSSettings shared].scanAllFolders) {
+    if ([XPPSSettings shared].scanAllFolders) {
         NSArray<NSString *> *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
         if (documents.count > 0) {
             root = documents.firstObject;
         }
     }
     NSFileManager *manager = [NSFileManager defaultManager];
-    NSMutableArray<IGPSAlbumItem *> *items = [NSMutableArray array];
+    NSMutableArray<XPPSAlbumItem *> *items = [NSMutableArray array];
 
     for (NSString *relative in [manager enumeratorAtPath:root]) {
         if ([relative.lastPathComponent hasPrefix:@"."]) {
             continue;
         }
         NSString *extension = relative.pathExtension.lowercaseString;
-        BOOL isVideo = [IGPSAlbumVideoExtensions() containsObject:extension];
-        if (!isVideo && ![IGPSAlbumImageExtensions() containsObject:extension]) {
+        BOOL isVideo = [XPPSAlbumVideoExtensions() containsObject:extension];
+        if (!isVideo && ![XPPSAlbumImageExtensions() containsObject:extension]) {
             continue;
         }
-        IGPSAlbumItem *item = [[IGPSAlbumItem alloc] init];
+        XPPSAlbumItem *item = [[XPPSAlbumItem alloc] init];
         item.fileName = relative.lastPathComponent;
         item.relativePath = relative;
         item.fullPath = [root stringByAppendingPathComponent:relative];
-        item.monthKey = IGPSAlbumMonthKey(relative);
+        item.monthKey = XPPSAlbumMonthKey(relative);
         item.isVideo = isVideo;
         [items addObject:item];
     }
 
-    [items sortUsingComparator:^NSComparisonResult(IGPSAlbumItem *lhs, IGPSAlbumItem *rhs) {
+    [items sortUsingComparator:^NSComparisonResult(XPPSAlbumItem *lhs, XPPSAlbumItem *rhs) {
         NSDictionary *leftAttrs = [manager attributesOfItemAtPath:lhs.fullPath error:NULL];
         NSDictionary *rightAttrs = [manager attributesOfItemAtPath:rhs.fullPath error:NULL];
         NSDate *leftDate = [leftAttrs objectForKey:NSFileModificationDate] ?: [NSDate distantPast];
@@ -225,14 +225,14 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
 
 #pragma mark - 格狀單元
 
-@interface IGPSAlbumCell : UICollectionViewCell
+@interface XPPSAlbumCell : UICollectionViewCell
 @property (nonatomic, strong) UIImageView *thumbView;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UILabel *videoLabel;
 @property (nonatomic, copy) NSString *representedPath;
 @end
 
-@implementation IGPSAlbumCell
+@implementation XPPSAlbumCell
 
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
@@ -291,11 +291,11 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
 
 #pragma mark - 大圖預覽
 
-@interface IGPSAlbumPreviewController : UIViewController
+@interface XPPSAlbumPreviewController : UIViewController
 @property (nonatomic, copy) NSString *path;
 @end
 
-@implementation IGPSAlbumPreviewController
+@implementation XPPSAlbumPreviewController
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -346,14 +346,14 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
 
 #pragma mark - 相簿主畫面
 
-@interface IGPSAlbumViewController () <UICollectionViewDataSource, UICollectionViewDelegate>
+@interface XPPSAlbumViewController () <UICollectionViewDataSource, UICollectionViewDelegate>
 
 @property (nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, strong) UISegmentedControl *kindControl;
 @property (nonatomic, strong) UIScrollView *monthScroll;
 @property (nonatomic, strong) UILabel *titleLabel;
-@property (nonatomic, strong) NSArray<IGPSAlbumItem *> *allItems;
-@property (nonatomic, strong) NSArray<IGPSAlbumItem *> *visibleItems;
+@property (nonatomic, strong) NSArray<XPPSAlbumItem *> *allItems;
+@property (nonatomic, strong) NSArray<XPPSAlbumItem *> *visibleItems;
 @property (nonatomic, strong) NSArray *monthKeys;
 @property (nonatomic, copy) NSString *selectedMonth;
 @property (nonatomic, assign) NSInteger kindIndex;
@@ -364,7 +364,7 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
 
 @end
 
-@implementation IGPSAlbumViewController
+@implementation XPPSAlbumViewController
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
@@ -424,7 +424,7 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
     collectionView.dataSource = self;
     collectionView.delegate = self;
     collectionView.translatesAutoresizingMaskIntoConstraints = NO;
-    [collectionView registerClass:[IGPSAlbumCell class] forCellWithReuseIdentifier:kIGPSAlbumCellID];
+    [collectionView registerClass:[XPPSAlbumCell class] forCellWithReuseIdentifier:kXPPSAlbumCellID];
     [self.view addSubview:collectionView];
     self.collectionView = collectionView;
 
@@ -467,7 +467,7 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
 }
 
 - (void)reloadItems {
-    self.allItems = IGPSAlbumScanItems();
+    self.allItems = XPPSAlbumScanItems();
     self.selectedMonth = nil;
     [self rebuildMonthChips];
     [self applyFilters];
@@ -475,10 +475,10 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
 
 #pragma mark - 篩選
 
-- (NSArray<IGPSAlbumItem *> *)kindFilteredItems {
+- (NSArray<XPPSAlbumItem *> *)kindFilteredItems {
     if (self.kindIndex == 1) {
         NSMutableArray *result = [NSMutableArray array];
-        for (IGPSAlbumItem *item in self.allItems) {
+        for (XPPSAlbumItem *item in self.allItems) {
             if (!item.isVideo) {
                 [result addObject:item];
             }
@@ -487,7 +487,7 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
     }
     if (self.kindIndex == 2) {
         NSMutableArray *result = [NSMutableArray array];
-        for (IGPSAlbumItem *item in self.allItems) {
+        for (XPPSAlbumItem *item in self.allItems) {
             if (item.isVideo) {
                 [result addObject:item];
             }
@@ -498,12 +498,12 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
 }
 
 - (void)applyFilters {
-    NSArray<IGPSAlbumItem *> *base = [self kindFilteredItems];
+    NSArray<XPPSAlbumItem *> *base = [self kindFilteredItems];
     if (self.selectedMonth.length == 0) {
         self.visibleItems = base;
     } else {
         NSMutableArray *result = [NSMutableArray array];
-        for (IGPSAlbumItem *item in base) {
+        for (XPPSAlbumItem *item in base) {
             if ([item.monthKey isEqualToString:self.selectedMonth]) {
                 [result addObject:item];
             }
@@ -522,7 +522,7 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
     }
 
     NSMutableArray<NSString *> *months = [NSMutableArray array];
-    for (IGPSAlbumItem *item in [self kindFilteredItems]) {
+    for (XPPSAlbumItem *item in [self kindFilteredItems]) {
         if (item.monthKey.length > 0 && ![months containsObject:item.monthKey]) {
             [months addObject:item.monthKey];
         }
@@ -599,14 +599,14 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
 
 - (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView
                   cellForItemAtIndexPath:(NSIndexPath *)indexPath {
-    IGPSAlbumCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:kIGPSAlbumCellID
+    XPPSAlbumCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:kXPPSAlbumCellID
                                                                    forIndexPath:indexPath];
     if ((NSUInteger)indexPath.item >= self.visibleItems.count) {
         return cell;
     }
-    IGPSAlbumItem *item = self.visibleItems[(NSUInteger)indexPath.item];
+    XPPSAlbumItem *item = self.visibleItems[(NSUInteger)indexPath.item];
     cell.representedPath = item.fullPath;
-    cell.statusLabel.hidden = !IGPSAlbumIsUploaded(item.fileName);
+    cell.statusLabel.hidden = !XPPSAlbumIsUploaded(item.fileName);
     cell.videoLabel.hidden = !item.isVideo;
 
     // 多選模式視覺：邊框 + 勾選角標（用 tag，不改 cell 類別）
@@ -643,9 +643,9 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
     }
 
     __weak typeof(self) weakSelf = self;
-    __weak IGPSAlbumCell *weakCell = cell;
+    __weak XPPSAlbumCell *weakCell = cell;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
-        UIImage *thumb = item.isVideo ? IGPSVideoThumbnailAtPath(item.fullPath) : IGPSAlbumThumbnail(item.fullPath, 320.0);
+        UIImage *thumb = item.isVideo ? XPPSVideoThumbnailAtPath(item.fullPath) : XPPSAlbumThumbnail(item.fullPath, 320.0);
         if (!thumb) {
             return;
         }
@@ -665,7 +665,7 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
     if ((NSUInteger)indexPath.item >= self.visibleItems.count) {
         return;
     }
-    IGPSAlbumItem *item = self.visibleItems[(NSUInteger)indexPath.item];
+    XPPSAlbumItem *item = self.visibleItems[(NSUInteger)indexPath.item];
     if (self.selectionMode) {
         [self toggleSelectionForItem:item];
         return;
@@ -685,7 +685,7 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
         return;
     }
     // 長按進入多選（對齊 GalleryView 的互動），單檔刪除改由批次刪除承擔
-    IGPSAlbumItem *item = self.visibleItems[(NSUInteger)indexPath.item];
+    XPPSAlbumItem *item = self.visibleItems[(NSUInteger)indexPath.item];
     [self enterSelectionMode];
     [self toggleSelectionForItem:item];
 }
@@ -712,7 +712,7 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
     [self.collectionView reloadData];
 }
 
-- (void)toggleSelectionForItem:(IGPSAlbumItem *)item {
+- (void)toggleSelectionForItem:(XPPSAlbumItem *)item {
     if (!self.selectedPaths) {
         self.selectedPaths = [NSMutableSet set];
     }
@@ -795,7 +795,7 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
     BOOL allSelected = (self.visibleItems.count > 0 && self.selectedPaths.count == self.visibleItems.count);
     [self.selectedPaths removeAllObjects];
     if (!allSelected) {
-        for (IGPSAlbumItem *item in self.visibleItems) {
+        for (XPPSAlbumItem *item in self.visibleItems) {
             [self.selectedPaths addObject:item.fullPath];
         }
     }
@@ -827,14 +827,14 @@ static NSArray<IGPSAlbumItem *> *IGPSAlbumScanItems(void) {
 
 - (void)openPagerFromIndex:(NSInteger)index {
     NSMutableArray<NSString *> *paths = [NSMutableArray array];
-    for (IGPSAlbumItem *item in self.visibleItems) {
+    for (XPPSAlbumItem *item in self.visibleItems) {
         [paths addObject:item.fullPath];
     }
     if (paths.count == 0) {
         return;
     }
-    IGPSAlbumPagerViewController *pager =
-        [[IGPSAlbumPagerViewController alloc] initWithPaths:paths startIndex:index];
+    XPPSAlbumPagerViewController *pager =
+        [[XPPSAlbumPagerViewController alloc] initWithPaths:paths startIndex:index];
     pager.modalPresentationStyle = UIModalPresentationFullScreen;
     [self presentViewController:pager animated:YES completion:nil];
 }

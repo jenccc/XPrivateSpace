@@ -1,24 +1,24 @@
 //
-//  IGPSRemoteAlbum.m
+//  XPPSRemoteAlbum.m
 //  WebDAV 相簿：縮圖格狀檢視（參考私密相簿的版面與互動）
 //  ・3 欄縮圖格、全部／JPG／影片篩選、月份 chips
 //  ・長按進入多選，可批次 DELETE 遠端檔案
 //  ・點擊下載後全螢幕預覽
 //
 
-#import "IGPSRemoteAlbum.h"
-#import "IGPSMenu.h"
-#import "IGPSWrapPager.h"
-#import "IGPSAlbumPager.h"
+#import "XPPSRemoteAlbum.h"
+#import "XPPSMenu.h"
+#import "XPPSWrapPager.h"
+#import "XPPSAlbumPager.h"
 
 #pragma mark - 縮圖與暫存路徑
 
-static NSString *IGPSRemoteThumbDirectory(void) {
+static NSString *XPPSRemoteThumbDirectory(void) {
     NSArray<NSString *> *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
     if (caches.count == 0) {
         return nil;
     }
-    NSString *dir = [[caches firstObject] stringByAppendingPathComponent:@"IGPSRemoteThumbs"];
+    NSString *dir = [[caches firstObject] stringByAppendingPathComponent:@"XPPSRemoteThumbs"];
     [[NSFileManager defaultManager] createDirectoryAtPath:dir
                               withIntermediateDirectories:YES
                                                attributes:nil
@@ -26,8 +26,8 @@ static NSString *IGPSRemoteThumbDirectory(void) {
     return dir;
 }
 
-static NSString *IGPSRemoteThumbPath(NSString *name) {
-    NSString *dir = IGPSRemoteThumbDirectory();
+static NSString *XPPSRemoteThumbPath(NSString *name) {
+    NSString *dir = XPPSRemoteThumbDirectory();
     if (dir.length == 0 || name.length == 0) {
         return nil;
     }
@@ -35,24 +35,24 @@ static NSString *IGPSRemoteThumbPath(NSString *name) {
     return [dir stringByAppendingPathComponent:safe];
 }
 
-static NSData *IGPSRemoteThumbDataForName(NSString *name) {
-    NSString *path = IGPSRemoteThumbPath(name);
+static NSData *XPPSRemoteThumbDataForName(NSString *name) {
+    NSString *path = XPPSRemoteThumbPath(name);
     if (path.length == 0) {
         return nil;
     }
     return [NSData dataWithContentsOfFile:path];
 }
 
-static void IGPSRemoteCacheThumbData(NSData *data, NSString *name) {
-    NSString *path = IGPSRemoteThumbPath(name);
+static void XPPSRemoteCacheThumbData(NSData *data, NSString *name) {
+    NSString *path = XPPSRemoteThumbPath(name);
     if (path.length == 0 || data.length == 0) {
         return;
     }
     [data writeToFile:path atomically:YES];
 }
 
-static NSString *IGPSRemotePlaybackDirectory(void) {
-    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"IGPSRemotePlayback"];
+static NSString *XPPSRemotePlaybackDirectory(void) {
+    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"XPPSRemotePlayback"];
     [[NSFileManager defaultManager] createDirectoryAtPath:dir
                               withIntermediateDirectories:YES
                                                attributes:nil
@@ -60,19 +60,19 @@ static NSString *IGPSRemotePlaybackDirectory(void) {
     return dir;
 }
 
-static NSString *IGPSRemotePlaybackPath(NSString *name) {
+static NSString *XPPSRemotePlaybackPath(NSString *name) {
     if (name.length == 0) {
         return nil;
     }
     NSString *safe = [name stringByReplacingOccurrencesOfString:@"/" withString:@"_"];
-    return [IGPSRemotePlaybackDirectory() stringByAppendingPathComponent:safe];
+    return [XPPSRemotePlaybackDirectory() stringByAppendingPathComponent:safe];
 }
 
-static NSString *const kIGPSRemoteCellID = @"IGPSRemoteCell";
+static NSString *const kXPPSRemoteCellID = @"XPPSRemoteCell";
 
 #pragma mark - 工具
 
-static NSArray<NSString *> *IGPSRemoteImageExtensions(void) {
+static NSArray<NSString *> *XPPSRemoteImageExtensions(void) {
     static NSArray<NSString *> *list = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -81,7 +81,7 @@ static NSArray<NSString *> *IGPSRemoteImageExtensions(void) {
     return list;
 }
 
-static NSArray<NSString *> *IGPSRemoteVideoExtensions(void) {
+static NSArray<NSString *> *XPPSRemoteVideoExtensions(void) {
     static NSArray<NSString *> *list = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -90,8 +90,8 @@ static NSArray<NSString *> *IGPSRemoteVideoExtensions(void) {
     return list;
 }
 
-static NSURL *IGPSRemoteFileURLForName(NSString *name) {
-    NSURL *directory = IGPSWebDAVDirectoryURL();
+static NSURL *XPPSRemoteFileURLForName(NSString *name) {
+    NSURL *directory = XPPSWebDAVDirectoryURL();
     if (!directory || name.length == 0) {
         return nil;
     }
@@ -104,7 +104,7 @@ static NSURL *IGPSRemoteFileURLForName(NSString *name) {
 }
 
 // 本插件產生的檔名形如 1795170000-1a2b3c4d.jpg，用 epoch 推出月份
-static NSString *IGPSRemoteMonthFromName(NSString *name) {
+static NSString *XPPSRemoteMonthFromName(NSString *name) {
     NSArray<NSString *> *parts = [name componentsSeparatedByString:@"-"];
     if (parts.count == 0) {
         return nil;
@@ -125,22 +125,22 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
 
 #pragma mark - 模型
 
-@interface IGPSRemoteItem : NSObject
+@interface XPPSRemoteItem : NSObject
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, copy) NSString *monthKey;
 @property (nonatomic, assign) BOOL isVideo;
 @end
 
-@implementation IGPSRemoteItem
+@implementation XPPSRemoteItem
 @end
 
 #pragma mark - 預覽
 
-@interface IGPSRemotePreviewController : UIViewController
+@interface XPPSRemotePreviewController : UIViewController
 @property (nonatomic, strong) UIImage *image;
 @end
 
-@implementation IGPSRemotePreviewController
+@implementation XPPSRemotePreviewController
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -171,14 +171,14 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
 
 #pragma mark - 儲存格
 
-@interface IGPSRemoteCell : UICollectionViewCell
+@interface XPPSRemoteCell : UICollectionViewCell
 @property (nonatomic, strong) UIImageView *thumbView;
 @property (nonatomic, strong) UILabel *videoLabel;
 @property (nonatomic, strong) UILabel *checkLabel;
 @property (nonatomic, copy) NSString *representedName;
 @end
 
-@implementation IGPSRemoteCell
+@implementation XPPSRemoteCell
 
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
@@ -227,7 +227,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
 
 #pragma mark - 主畫面
 
-@interface IGPSRemoteGalleryViewController () <UICollectionViewDataSource, UICollectionViewDelegate>
+@interface XPPSRemoteGalleryViewController () <UICollectionViewDataSource, UICollectionViewDelegate>
 
 @property (nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, strong) UISegmentedControl *kindControl;
@@ -236,8 +236,8 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
 @property (nonatomic, strong) UIView *selectionBar;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 
-@property (nonatomic, strong) NSArray<IGPSRemoteItem *> *allItems;
-@property (nonatomic, strong) NSArray<IGPSRemoteItem *> *visibleItems;
+@property (nonatomic, strong) NSArray<XPPSRemoteItem *> *allItems;
+@property (nonatomic, strong) NSArray<XPPSRemoteItem *> *visibleItems;
 @property (nonatomic, strong) NSArray *monthKeys;
 @property (nonatomic, copy) NSString *selectedMonth;
 @property (nonatomic, assign) NSInteger kindIndex;
@@ -248,7 +248,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
 
 @end
 
-@implementation IGPSRemoteGalleryViewController
+@implementation XPPSRemoteGalleryViewController
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
@@ -308,7 +308,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
     collectionView.dataSource = self;
     collectionView.delegate = self;
     collectionView.translatesAutoresizingMaskIntoConstraints = NO;
-    [collectionView registerClass:[IGPSRemoteCell class] forCellWithReuseIdentifier:kIGPSRemoteCellID];
+    [collectionView registerClass:[XPPSRemoteCell class] forCellWithReuseIdentifier:kXPPSRemoteCellID];
     [self.view addSubview:collectionView];
     self.collectionView = collectionView;
 
@@ -365,11 +365,11 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
 #pragma mark 載入
 
 - (void)reloadRemote {
-    if (!IGPSWebDAVConfigured()) {
+    if (!XPPSWebDAVConfigured()) {
         [self showAlert:@"尚未設定 WebDAV" message:@"請先在「WebDAV 上傳備份設定」填寫伺服器資訊。"];
         return;
     }
-    NSURL *directory = IGPSWebDAVDirectoryURL();
+    NSURL *directory = XPPSWebDAVDirectoryURL();
     if (!directory) {
         [self showAlert:@"遠端目錄無效" message:@"請檢查 WebDAV 目錄設定。"];
         return;
@@ -381,7 +381,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
     request.HTTPMethod = @"PROPFIND";
     [request setValue:@"1" forHTTPHeaderField:@"Depth"];
     [request setValue:@"application/xml; charset=utf-8" forHTTPHeaderField:@"Content-Type"];
-    NSString *auth = IGPSWebDAVAuthorizationHeader();
+    NSString *auth = XPPSWebDAVAuthorizationHeader();
     if (auth.length > 0) {
         [request setValue:auth forHTTPHeaderField:@"Authorization"];
     }
@@ -392,7 +392,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
     __weak typeof(self) weakSelf = self;
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            NSMutableArray<IGPSRemoteItem *> *items = [NSMutableArray array];
+            NSMutableArray<XPPSRemoteItem *> *items = [NSMutableArray array];
             NSString *failure = nil;
             NSInteger code = [response isKindOfClass:[NSHTTPURLResponse class]]
                 ? ((NSHTTPURLResponse *)response).statusCode : 0;
@@ -426,14 +426,14 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
                         return;
                     }
                     NSString *ext = name.pathExtension.lowercaseString;
-                    BOOL isVideo = [IGPSRemoteVideoExtensions() containsObject:ext];
-                    if (!isVideo && ![IGPSRemoteImageExtensions() containsObject:ext]) {
+                    BOOL isVideo = [XPPSRemoteVideoExtensions() containsObject:ext];
+                    if (!isVideo && ![XPPSRemoteImageExtensions() containsObject:ext]) {
                         return;
                     }
-                    IGPSRemoteItem *item = [[IGPSRemoteItem alloc] init];
+                    XPPSRemoteItem *item = [[XPPSRemoteItem alloc] init];
                     item.name = name;
                     item.isVideo = isVideo;
-                    item.monthKey = IGPSRemoteMonthFromName(name);
+                    item.monthKey = XPPSRemoteMonthFromName(name);
                     [items addObject:item];
                 }];
             }
@@ -444,7 +444,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
                     [weakSelf showAlert:@"讀取雲端失敗" message:failure];
                     return;
                 }
-                [items sortUsingComparator:^NSComparisonResult(IGPSRemoteItem *lhs, IGPSRemoteItem *rhs) {
+                [items sortUsingComparator:^NSComparisonResult(XPPSRemoteItem *lhs, XPPSRemoteItem *rhs) {
                     return [rhs.name compare:lhs.name];
                 }];
                 weakSelf.allItems = items;
@@ -461,9 +461,9 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
     [self applyFilters];
 }
 
-- (NSArray<IGPSRemoteItem *> * _Nonnull)kindFilteredItems {
-    NSMutableArray<IGPSRemoteItem *> *result = [NSMutableArray array];
-    for (IGPSRemoteItem *item in self.allItems) {
+- (NSArray<XPPSRemoteItem *> * _Nonnull)kindFilteredItems {
+    NSMutableArray<XPPSRemoteItem *> *result = [NSMutableArray array];
+    for (XPPSRemoteItem *item in self.allItems) {
         if (self.kindIndex == 1 && item.isVideo) {
             continue;
         }
@@ -476,9 +476,9 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
 }
 
 - (void)applyFilters {
-    NSArray<IGPSRemoteItem *> *base = [self kindFilteredItems];
-    NSMutableArray<IGPSRemoteItem *> *result = [NSMutableArray array];
-    for (IGPSRemoteItem *item in base) {
+    NSArray<XPPSRemoteItem *> *base = [self kindFilteredItems];
+    NSMutableArray<XPPSRemoteItem *> *result = [NSMutableArray array];
+    for (XPPSRemoteItem *item in base) {
         if (self.selectedMonth.length > 0 && ![item.monthKey isEqualToString:self.selectedMonth]) {
             continue;
         }
@@ -495,7 +495,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
     }
 
     NSMutableArray<NSString *> *months = [NSMutableArray array];
-    for (IGPSRemoteItem *item in [self kindFilteredItems]) {
+    for (XPPSRemoteItem *item in [self kindFilteredItems]) {
         if (item.monthKey.length > 0 && ![months containsObject:item.monthKey]) {
             [months addObject:item.monthKey];
         }
@@ -554,12 +554,12 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
 
 - (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView
                   cellForItemAtIndexPath:(NSIndexPath *)indexPath {
-    IGPSRemoteCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:kIGPSRemoteCellID
+    XPPSRemoteCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:kXPPSRemoteCellID
                                                                     forIndexPath:indexPath];
     if ((NSUInteger)indexPath.item >= self.visibleItems.count) {
         return cell;
     }
-    IGPSRemoteItem *item = self.visibleItems[(NSUInteger)indexPath.item];
+    XPPSRemoteItem *item = self.visibleItems[(NSUInteger)indexPath.item];
     cell.representedName = item.name;
     cell.videoLabel.hidden = !item.isVideo;
 
@@ -583,7 +583,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
     }
 
     // 磁碟快取優先，避免每次進頁重抓
-    NSData *diskData = IGPSRemoteThumbDataForName(item.name);
+    NSData *diskData = XPPSRemoteThumbDataForName(item.name);
     if (diskData.length > 0) {
         UIImage *diskImage = [UIImage imageWithData:diskData];
         if (diskImage) {
@@ -594,13 +594,13 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
     }
 
     __weak typeof(self) weakSelf = self;
-    __weak IGPSRemoteCell *weakCell = cell;
+    __weak XPPSRemoteCell *weakCell = cell;
     [self requestImageDataForName:item.name completion:^(NSData *data) {
         UIImage *image = data.length > 0 ? [UIImage imageWithData:data] : nil;
         if (!image) {
             return;
         }
-        IGPSRemoteCacheThumbData(data, item.name);
+        XPPSRemoteCacheThumbData(data, item.name);
         [weakSelf.thumbCache setObject:image forKey:item.name];
         dispatch_async(dispatch_get_main_queue(), ^{
             if ([weakCell.representedName isEqualToString:item.name]) {
@@ -612,7 +612,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
 }
 
 - (void)requestImageDataForName:(NSString *)name completion:(void (^)(NSData *data))completion {
-    NSURL *url = IGPSRemoteFileURLForName(name);
+    NSURL *url = XPPSRemoteFileURLForName(name);
     if (!url) {
         if (completion) {
             completion(nil);
@@ -621,7 +621,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
     }
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     request.timeoutInterval = 30.0;
-    NSString *auth = IGPSWebDAVAuthorizationHeader();
+    NSString *auth = XPPSWebDAVAuthorizationHeader();
     if (auth.length > 0) {
         [request setValue:auth forHTTPHeaderField:@"Authorization"];
     }
@@ -640,12 +640,12 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
     if ((NSUInteger)indexPath.item >= self.visibleItems.count) {
         return;
     }
-    IGPSRemoteItem *item = self.visibleItems[(NSUInteger)indexPath.item];
+    XPPSRemoteItem *item = self.visibleItems[(NSUInteger)indexPath.item];
     if (self.selectionMode) {
         [self toggleSelectionForName:item.name];
         return;
     }
-    // 分頁／幻燈片：先把遠端檔案下載到暫存，再交給 IGPSAlbumPagerViewController
+    // 分頁／幻燈片：先把遠端檔案下載到暫存，再交給 XPPSAlbumPagerViewController
     [self openPagerAtItemIndex:indexPath.item];
 }
 
@@ -656,8 +656,8 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
         return;
     }
     NSMutableArray<NSString *> *missing = [NSMutableArray array];
-    for (IGPSRemoteItem *item in self.visibleItems) {
-        if (![[NSFileManager defaultManager] fileExistsAtPath:IGPSRemotePlaybackPath(item.name)]) {
+    for (XPPSRemoteItem *item in self.visibleItems) {
+        if (![[NSFileManager defaultManager] fileExistsAtPath:XPPSRemotePlaybackPath(item.name)]) {
             [missing addObject:item.name];
         }
     }
@@ -680,7 +680,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
     __weak typeof(self) weakSelf = self;
     [self requestImageDataForName:name completion:^(NSData *data) {
         if (data.length > 0) {
-            [data writeToFile:IGPSRemotePlaybackPath(name) atomically:YES];
+            [data writeToFile:XPPSRemotePlaybackPath(name) atomically:YES];
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             weakSelf.title = [NSString stringWithFormat:@"下載中 %lu/%lu",
@@ -695,8 +695,8 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
     NSMutableArray<NSString *> *paths = [NSMutableArray array];
     NSInteger adjustedIndex = 0;
     for (NSInteger i = 0; i < (NSInteger)self.visibleItems.count; i++) {
-        IGPSRemoteItem *item = self.visibleItems[(NSUInteger)i];
-        NSString *path = IGPSRemotePlaybackPath(item.name);
+        XPPSRemoteItem *item = self.visibleItems[(NSUInteger)i];
+        NSString *path = XPPSRemotePlaybackPath(item.name);
         if (![[NSFileManager defaultManager] fileExistsAtPath:path]) {
             continue;
         }
@@ -709,8 +709,8 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
         [self showAlert:@"無法開啟" message:@"檔案下載失敗"];
         return;
     }
-    IGPSAlbumPagerViewController *pager =
-        [[IGPSAlbumPagerViewController alloc] initWithPaths:paths startIndex:adjustedIndex];
+    XPPSAlbumPagerViewController *pager =
+        [[XPPSAlbumPagerViewController alloc] initWithPaths:paths startIndex:adjustedIndex];
     pager.modalPresentationStyle = UIModalPresentationFullScreen;
     [self presentViewController:pager animated:YES completion:nil];
 }
@@ -726,7 +726,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
     if (!indexPath || (NSUInteger)indexPath.item >= self.visibleItems.count) {
         return;
     }
-    IGPSRemoteItem *item = self.visibleItems[(NSUInteger)indexPath.item];
+    XPPSRemoteItem *item = self.visibleItems[(NSUInteger)indexPath.item];
     [self enterSelectionMode];
     [self toggleSelectionForName:item.name];
 }
@@ -826,7 +826,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
     BOOL allSelected = (self.selectedNames.count == self.visibleItems.count) && self.visibleItems.count > 0;
     [self.selectedNames removeAllObjects];
     if (!allSelected) {
-        for (IGPSRemoteItem *item in self.visibleItems) {
+        for (XPPSRemoteItem *item in self.visibleItems) {
             [self.selectedNames addObject:item.name];
         }
     }
@@ -865,7 +865,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
         return;
     }
     NSString *name = names[index];
-    NSURL *url = IGPSRemoteFileURLForName(name);
+    NSURL *url = XPPSRemoteFileURLForName(name);
     if (!url) {
         [self deleteRemoteNames:names index:index + 1 success:success failure:failure + 1];
         return;
@@ -873,7 +873,7 @@ static NSString *IGPSRemoteMonthFromName(NSString *name) {
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     request.HTTPMethod = @"DELETE";
     request.timeoutInterval = 30.0;
-    NSString *auth = IGPSWebDAVAuthorizationHeader();
+    NSString *auth = XPPSWebDAVAuthorizationHeader();
     if (auth.length > 0) {
         [request setValue:auth forHTTPHeaderField:@"Authorization"];
     }

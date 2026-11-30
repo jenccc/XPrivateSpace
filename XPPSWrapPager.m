@@ -1,13 +1,13 @@
 //
-//  IGPSWrapPager.m
+//  XPPSWrapPager.m
 //  三頁輪替分頁器：左右滑動無縫環繞
 //
 
-#import "IGPSWrapPager.h"
+#import "XPPSWrapPager.h"
 
 #import <AVFoundation/AVFoundation.h>
 
-static NSArray<NSString *> *IGPSWrapVideoExtensions(void) {
+static NSArray<NSString *> *XPPSWrapVideoExtensions(void) {
     static NSArray<NSString *> *list = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -16,13 +16,13 @@ static NSArray<NSString *> *IGPSWrapVideoExtensions(void) {
     return list;
 }
 
-static BOOL IGPSWrapIsVideo(NSString *path) {
-    return [IGPSWrapVideoExtensions() containsObject:path.pathExtension.lowercaseString];
+static BOOL XPPSWrapIsVideo(NSString *path) {
+    return [XPPSWrapVideoExtensions() containsObject:path.pathExtension.lowercaseString];
 }
 
 #pragma mark - 單頁內容
 
-@interface IGPSWrapPageView : UIView
+@interface XPPSWrapPageView : UIView
 @property (nonatomic, strong) UIImageView *imageView;
 @property (nonatomic, strong) AVPlayer *player;
 @property (nonatomic, strong) AVPlayerLayer *playerLayer;
@@ -31,7 +31,7 @@ static BOOL IGPSWrapIsVideo(NSString *path) {
 - (void)pausePlayback;
 @end
 
-@implementation IGPSWrapPageView
+@implementation XPPSWrapPageView
 
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
@@ -66,7 +66,7 @@ static BOOL IGPSWrapIsVideo(NSString *path) {
         return;
     }
 
-    if (IGPSWrapIsVideo(path)) {
+    if (XPPSWrapIsVideo(path)) {
         AVPlayer *player = [AVPlayer playerWithURL:[NSURL fileURLWithPath:path]];
         self.player = player;
         if (!self.playerLayer) {
@@ -101,7 +101,7 @@ static BOOL IGPSWrapIsVideo(NSString *path) {
 
 #pragma mark - 分頁器
 
-@interface IGPSWrapPagerViewController () <UIScrollViewDelegate>
+@interface XPPSWrapPagerViewController () <UIScrollViewDelegate>
 
 @property (nonatomic, copy) NSArray<NSString *> *paths;
 @property (nonatomic, assign) NSInteger currentIndex;
@@ -109,9 +109,9 @@ static BOOL IGPSWrapIsVideo(NSString *path) {
 @property (nonatomic, assign) BOOL didInitialLayout;
 
 @property (nonatomic, strong) UIScrollView *scrollView;
-@property (nonatomic, strong) IGPSWrapPageView *leftPage;
-@property (nonatomic, strong) IGPSWrapPageView *centerPage;
-@property (nonatomic, strong) IGPSWrapPageView *rightPage;
+@property (nonatomic, strong) XPPSWrapPageView *leftPage;
+@property (nonatomic, strong) XPPSWrapPageView *centerPage;
+@property (nonatomic, strong) XPPSWrapPageView *rightPage;
 
 @property (nonatomic, strong) UILabel *indexLabel;
 @property (nonatomic, strong) UIButton *slideshowButton;
@@ -126,7 +126,7 @@ static BOOL IGPSWrapIsVideo(NSString *path) {
 
 @end
 
-@implementation IGPSWrapPagerViewController
+@implementation XPPSWrapPagerViewController
 
 - (instancetype)initWithPaths:(NSArray<NSString *> *)paths startIndex:(NSInteger)index {
     self = [super initWithNibName:nil bundle:nil];
@@ -156,9 +156,9 @@ static BOOL IGPSWrapIsVideo(NSString *path) {
     [self.view addSubview:scroll];
     self.scrollView = scroll;
 
-    self.leftPage = [[IGPSWrapPageView alloc] initWithFrame:CGRectZero];
-    self.centerPage = [[IGPSWrapPageView alloc] initWithFrame:CGRectZero];
-    self.rightPage = [[IGPSWrapPageView alloc] initWithFrame:CGRectZero];
+    self.leftPage = [[XPPSWrapPageView alloc] initWithFrame:CGRectZero];
+    self.centerPage = [[XPPSWrapPageView alloc] initWithFrame:CGRectZero];
+    self.rightPage = [[XPPSWrapPageView alloc] initWithFrame:CGRectZero];
     [scroll addSubview:self.leftPage];
     [scroll addSubview:self.centerPage];
     [scroll addSubview:self.rightPage];
@@ -452,7 +452,7 @@ static BOOL IGPSWrapIsVideo(NSString *path) {
     self.slideshowTimer = [NSTimer scheduledTimerWithTimeInterval:self.slideshowInterval
                                                           repeats:NO
                                                             block:^(NSTimer *timer) {
-        IGPSWrapPagerViewController *strongSelf = weakSelf;
+        XPPSWrapPagerViewController *strongSelf = weakSelf;
         if (!strongSelf || !strongSelf.slideshowActive) {
             return;
         }

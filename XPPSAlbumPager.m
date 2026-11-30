@@ -1,13 +1,13 @@
 //
-//  IGPSAlbumPager.m
+//  XPPSAlbumPager.m
 //  相簿分頁檢視 + 幻燈片 + 影片播放（AVFoundation）
 //
 
-#import "IGPSAlbumPager.h"
+#import "XPPSAlbumPager.h"
 
 #import <AVFoundation/AVFoundation.h>
 
-static NSArray<NSString *> *IGPSPagerVideoExtensions(void) {
+static NSArray<NSString *> *XPPSPagerVideoExtensions(void) {
     static NSArray<NSString *> *list = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -16,11 +16,11 @@ static NSArray<NSString *> *IGPSPagerVideoExtensions(void) {
     return list;
 }
 
-static BOOL IGPSPagerIsVideoPath(NSString *path) {
-    return [IGPSPagerVideoExtensions() containsObject:path.pathExtension.lowercaseString];
+static BOOL XPPSPagerIsVideoPath(NSString *path) {
+    return [XPPSPagerVideoExtensions() containsObject:path.pathExtension.lowercaseString];
 }
 
-UIImage *IGPSVideoThumbnailAtPath(NSString *path) {
+UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     if (path.length == 0) {
         return nil;
     }
@@ -50,7 +50,7 @@ UIImage *IGPSVideoThumbnailAtPath(NSString *path) {
 
 #pragma mark - 分頁檢視
 
-@interface IGPSAlbumPagerViewController () <UIScrollViewDelegate, UIGestureRecognizerDelegate>
+@interface XPPSAlbumPagerViewController () <UIScrollViewDelegate, UIGestureRecognizerDelegate>
 
 @property (nonatomic, copy) NSArray<NSString *> *paths;
 @property (nonatomic, copy) NSArray<NSString *> *originalPaths;
@@ -71,7 +71,7 @@ UIImage *IGPSVideoThumbnailAtPath(NSString *path) {
 
 @end
 
-@implementation IGPSAlbumPagerViewController
+@implementation XPPSAlbumPagerViewController
 
 - (instancetype)initWithPaths:(NSArray<NSString *> *)paths startIndex:(NSInteger)index {
     self = [super initWithNibName:nil bundle:nil];
@@ -252,7 +252,7 @@ UIImage *IGPSVideoThumbnailAtPath(NSString *path) {
     }
     NSNumber *key = @(index);
     if (self.pageCache[key]) {
-        if (IGPSPagerIsVideoPath(self.paths[(NSUInteger)index])) {
+        if (XPPSPagerIsVideoPath(self.paths[(NSUInteger)index])) {
             [self.playerCache[key] play];
         }
         return;
@@ -263,7 +263,7 @@ UIImage *IGPSVideoThumbnailAtPath(NSString *path) {
     UIView *page = [[UIView alloc] initWithFrame:CGRectMake(size.width * (CGFloat)index, 0.0, size.width, size.height)];
     page.backgroundColor = [UIColor blackColor];
 
-    if (IGPSPagerIsVideoPath(path)) {
+    if (XPPSPagerIsVideoPath(path)) {
         AVPlayer *player = [AVPlayer playerWithURL:[NSURL fileURLWithPath:path]];
         AVPlayerLayer *layer = [AVPlayerLayer playerLayerWithPlayer:player];
         layer.videoGravity = AVLayerVideoGravityResizeAspect;
@@ -408,7 +408,7 @@ UIImage *IGPSVideoThumbnailAtPath(NSString *path) {
     self.slideshowTimer = [NSTimer scheduledTimerWithTimeInterval:self.slideshowInterval
                                                           repeats:NO
                                                             block:^(NSTimer *timer) {
-        IGPSAlbumPagerViewController *strongSelf = weakSelf;
+        XPPSAlbumPagerViewController *strongSelf = weakSelf;
         if (!strongSelf || !strongSelf.slideshowActive) {
             return;
         }
