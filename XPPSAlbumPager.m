@@ -470,7 +470,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         if (!strongSelf || !strongSelf.slideshowActive) {
             return;
         }
-        NSInteger next = strongSelf.randomOrder ? [strongSelf nextRandomIndex] : strongSelf.currentIndex + 1;
+        NSInteger next = [strongSelf nextSlideshowIndex];
         if (next < 0 || next >= (NSInteger)strongSelf.paths.count) {
             [strongSelf stopSlideshow];
             return;
@@ -478,6 +478,27 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         [strongSelf goToIndex:next animated:YES];
         [strongSelf scheduleNextSlide];
     }];
+}
+
+- (BOOL)pagerPathAtIndexIsImage:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)self.paths.count) {
+        return NO;
+    }
+    return !XPPSPagerIsVideoPath(self.paths[(NSUInteger)index]);
+}
+
+// 幻灯只服務圖片：影片一律跳過，沒有下一張圖片就結束幻灯
+- (NSInteger)nextSlideshowIndex {
+    if (self.randomOrder) {
+        return [self nextRandomIndex];
+    }
+    NSInteger total = (NSInteger)self.paths.count;
+    for (NSInteger i = self.currentIndex + 1; i < total; i++) {
+        if ([self pagerPathAtIndexIsImage:i]) {
+            return i;
+        }
+    }
+    return -1;
 }
 
 #pragma mark 兩側點擊與按鈕
@@ -648,7 +669,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 
     NSMutableArray<NSNumber *> *candidates = [NSMutableArray array];
     for (NSInteger i = 0; i < total; i++) {
-        if (![self.playedIndexes containsObject:@(i)]) {
+        if (![self.playedIndexes containsObject:@(i)] && [self pagerPathAtIndexIsImage:i]) {
             [candidates addObject:@(i)];
         }
     }
@@ -656,7 +677,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         [self.playedIndexes removeAllObjects];
         [self.playedIndexes addObject:@(self.currentIndex)];
         for (NSInteger i = 0; i < total; i++) {
-            if (i != self.currentIndex) {
+            if (i != self.currentIndex && [self pagerPathAtIndexIsImage:i]) {
                 [candidates addObject:@(i)];
             }
         }
