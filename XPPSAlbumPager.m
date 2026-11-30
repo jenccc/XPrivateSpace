@@ -75,9 +75,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
 @property (nonatomic, strong) UIButton *orderButton;
 // 幻燈片／間隔／順序的懸浮膠囊
 @property (nonatomic, strong) UIView *slideDock;
-// 索引數字：圖片頁在左下、影片頁在右上
-@property (nonatomic, strong) NSLayoutConstraint *indexLeadingConstraint;
-@property (nonatomic, strong) NSLayoutConstraint *indexBottomConstraint;
+// 索引數字固定在右上（圖片與影片頁一致）
 @property (nonatomic, strong) NSLayoutConstraint *indexTrailingConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *indexTopConstraint;
 @property (nonatomic, assign) NSTimeInterval slideshowInterval;
@@ -198,6 +196,17 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         chip.layer.cornerRadius = 0.0;
     }
 
+    // 三顆按鈕之間的分隔細線
+    UIView *sepA = [[UIView alloc] initWithFrame:CGRectZero];
+    sepA.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.18];
+    sepA.translatesAutoresizingMaskIntoConstraints = NO;
+    [dock addSubview:sepA];
+
+    UIView *sepB = [[UIView alloc] initWithFrame:CGRectZero];
+    sepB.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.18];
+    sepB.translatesAutoresizingMaskIntoConstraints = NO;
+    [dock addSubview:sepB];
+
     [self buildVideoControls];
 
     // 兩側點擊切換：掛在容器上（掛 scrollView 會被「停止慣性」吞掉第一下）
@@ -225,9 +234,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     videoBarWidth.priority = UILayoutPriorityDefaultHigh;
     videoBarWidth.active = YES;
 
-    // 索引數字兩套位置：左下（圖片頁）／右上（影片頁），切頁時互換
-    self.indexLeadingConstraint = [indexLabel.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16.0];
-    self.indexBottomConstraint = [indexLabel.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-30.0];
+    // 索引數字固定在右上（圖片與影片頁一致）
     self.indexTrailingConstraint = [indexLabel.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16.0];
     self.indexTopConstraint = [indexLabel.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12.0];
 
@@ -242,14 +249,14 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         // 即使安全區上邊距報告為 0，也至少給狀態列/時間欄留出 20pt
         [close.topAnchor constraintGreaterThanOrEqualToAnchor:self.view.topAnchor constant:20.0],
 
-        self.indexLeadingConstraint,
-        self.indexBottomConstraint,
+        self.indexTrailingConstraint,
+        self.indexTopConstraint,
         [indexLabel.topAnchor constraintGreaterThanOrEqualToAnchor:self.view.topAnchor constant:20.0],
         [indexLabel.widthAnchor constraintEqualToConstant:76.0],
         [indexLabel.heightAnchor constraintEqualToConstant:24.0],
 
         [dock.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16.0],
-        [dock.centerYAnchor constraintEqualToAnchor:indexLabel.centerYAnchor],
+        [dock.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-25.0],
         [dock.heightAnchor constraintEqualToConstant:34.0],
 
         [slideshow.leadingAnchor constraintEqualToAnchor:dock.leadingAnchor constant:8.0],
@@ -268,16 +275,26 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         [orderButton.widthAnchor constraintEqualToConstant:52.0],
         [orderButton.heightAnchor constraintEqualToConstant:34.0],
 
+        [sepA.leadingAnchor constraintEqualToAnchor:slideshow.trailingAnchor],
+        [sepA.centerYAnchor constraintEqualToAnchor:dock.centerYAnchor],
+        [sepA.widthAnchor constraintEqualToConstant:1.0],
+        [sepA.heightAnchor constraintEqualToConstant:16.0],
+
+        [sepB.leadingAnchor constraintEqualToAnchor:intervalButton.trailingAnchor],
+        [sepB.centerYAnchor constraintEqualToAnchor:dock.centerYAnchor],
+        [sepB.widthAnchor constraintEqualToConstant:1.0],
+        [sepB.heightAnchor constraintEqualToConstant:16.0],
+
         [self.videoBar.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [self.videoBar.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:12.0],
         [self.videoBar.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-12.0],
         [self.videoBar.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-68.0],
         [self.videoBar.heightAnchor constraintEqualToConstant:44.0],
 
-        [self.playPauseButton.leadingAnchor constraintEqualToAnchor:self.videoBar.leadingAnchor constant:4.0],
+        [self.playPauseButton.leadingAnchor constraintEqualToAnchor:self.videoBar.leadingAnchor constant:6.0],
         [self.playPauseButton.centerYAnchor constraintEqualToAnchor:self.videoBar.centerYAnchor],
-        [self.playPauseButton.widthAnchor constraintEqualToConstant:40.0],
-        [self.playPauseButton.heightAnchor constraintEqualToConstant:40.0],
+        [self.playPauseButton.widthAnchor constraintEqualToConstant:32.0],
+        [self.playPauseButton.heightAnchor constraintEqualToConstant:32.0],
 
         [self.videoSlider.leadingAnchor constraintEqualToAnchor:self.playPauseButton.trailingAnchor constant:4.0],
         [self.videoSlider.centerYAnchor constraintEqualToAnchor:self.videoBar.centerYAnchor],
@@ -517,6 +534,8 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     [self stopSlideshow];
     self.slideshowActive = YES;
     [self.slideshowButton setTitle:@"停止" forState:UIControlStateNormal];
+    [self.slideshowButton setTitleColor:[UIColor colorWithRed:1.0 green:0.62 blue:0.2 alpha:1.0]
+                              forState:UIControlStateNormal];
     [self scheduleNextSlide];
 }
 
@@ -525,6 +544,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     [self.slideshowTimer invalidate];
     self.slideshowTimer = nil;
     [self.slideshowButton setTitle:@"幻燈片" forState:UIControlStateNormal];
+    [self.slideshowButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
 }
 
 - (void)scheduleNextSlide {
@@ -795,7 +815,14 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     [self.view addSubview:bar];
     self.videoBar = bar;
 
-    UIButton *playPause = [self buildPagerControlButton:@"播放" action:@selector(playPauseTapped)];
+    UIButton *playPause = [UIButton buttonWithType:UIButtonTypeSystem];
+    playPause.backgroundColor = [UIColor colorWithRed:1.0 green:0.62 blue:0.2 alpha:0.95];
+    playPause.tintColor = [UIColor whiteColor];
+    playPause.layer.cornerRadius = 16.0;
+    [playPause setImage:[UIImage systemImageNamed:@"play.fill"] forState:UIControlStateNormal];
+    [playPause addTarget:self action:@selector(playPauseTapped) forControlEvents:UIControlEventTouchUpInside];
+    playPause.accessibilityLabel = @"播放";
+    playPause.translatesAutoresizingMaskIntoConstraints = NO;
     [bar addSubview:playPause];
     self.playPauseButton = playPause;
 
@@ -823,10 +850,19 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     self.videoTimeLabel = timeLabel;
 
     UIButton *speed = [self buildPagerControlButton:@"1.0x" action:@selector(speedTapped)];
+    speed.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.16];
+    speed.layer.cornerRadius = 11.0;
     [bar addSubview:speed];
     self.speedButton = speed;
 
-    UIButton *mute = [self buildPagerControlButton:@"有聲" action:@selector(muteTapped)];
+    UIButton *mute = [UIButton buttonWithType:UIButtonTypeSystem];
+    mute.tintColor = [UIColor whiteColor];
+    mute.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.16];
+    mute.layer.cornerRadius = 11.0;
+    [mute setImage:[UIImage systemImageNamed:@"speaker.wave.2.fill"] forState:UIControlStateNormal];
+    [mute addTarget:self action:@selector(muteTapped) forControlEvents:UIControlEventTouchUpInside];
+    mute.accessibilityLabel = @"靜音";
+    mute.translatesAutoresizingMaskIntoConstraints = NO;
     [bar addSubview:mute];
     self.muteButton = mute;
 }
@@ -846,18 +882,7 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     self.intervalButton.hidden = isVideo;
     self.orderButton.hidden = isVideo;
     self.slideDock.hidden = isVideo;
-    // 影片頁：數量從左下換到右上（圖片頁維持左下）
-    if (isVideo) {
-        self.indexLeadingConstraint.active = NO;
-        self.indexBottomConstraint.active = NO;
-        self.indexTrailingConstraint.active = YES;
-        self.indexTopConstraint.active = YES;
-    } else {
-        self.indexTrailingConstraint.active = NO;
-        self.indexTopConstraint.active = NO;
-        self.indexLeadingConstraint.active = YES;
-        self.indexBottomConstraint.active = YES;
-    }
+    // 索引數字固定在右上，切頁不需要換位置
     if (isVideo && self.slideshowActive) {
         [self stopSlideshow];
     }
@@ -937,10 +962,11 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
     [self.speedButton setTitle:[NSString stringWithFormat:@"%.1fx", self.playbackRate]
                       forState:UIControlStateNormal];
     BOOL muted = self.controlsPlayer.muted;
-    [self.muteButton setTitle:(muted ? @"靜音" : @"有聲") forState:UIControlStateNormal];
-    [self.muteButton setTitleColor:(muted ? [UIColor colorWithRed:1.0 green:0.62 blue:0.2 alpha:1.0]
-                                            : [UIColor whiteColor])
-                          forState:UIControlStateNormal];
+    [self.muteButton setImage:[UIImage systemImageNamed:(muted ? @"speaker.slash.fill" : @"speaker.wave.2.fill")]
+                     forState:UIControlStateNormal];
+    self.muteButton.tintColor = muted ? [UIColor colorWithRed:1.0 green:0.62 blue:0.2 alpha:1.0]
+                                      : [UIColor whiteColor];
+    self.muteButton.accessibilityLabel = muted ? @"取消靜音" : @"靜音";
 }
 
 - (void)refreshPlayPauseTitle {
@@ -955,8 +981,9 @@ UIImage *XPPSVideoThumbnailAtPath(NSString *path) {
         double current = CMTimeGetSeconds(player.currentTime);
         ended = isfinite(duration) && duration > 0.0 && isfinite(current) && current >= duration - 0.05;
     }
-    [self.playPauseButton setTitle:(playing ? @"暫停" : (ended ? @"重播" : @"播放"))
-                          forState:UIControlStateNormal];
+    NSString *symbol = playing ? @"pause.fill" : (ended ? @"arrow.counterclockwise" : @"play.fill");
+    [self.playPauseButton setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+    self.playPauseButton.accessibilityLabel = playing ? @"暫停" : (ended ? @"重播" : @"播放");
 }
 
 - (void)playPauseTapped {
